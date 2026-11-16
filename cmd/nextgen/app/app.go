@@ -180,6 +180,14 @@ func (o *options) Validate() error {
 			return err
 		}
 	}
+	if gdc := provider.GDCConfig; gdc != nil {
+		if err := validateOriginURLs("gdch allowed token URI", gdc.AllowedTokenURIs); err != nil {
+			return err
+		}
+		if err := validateOriginURLs("gdch allowed org-cluster URL", gdc.AllowedOrgClusterURLs); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
