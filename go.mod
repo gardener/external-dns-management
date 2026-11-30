@@ -29,7 +29,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/googlecloudplatform/google-distributed-cloud-apis v0.0.0-20260824201624-0c18fa0ddc04
 	github.com/gophercloud/gophercloud/v2 v2.16.0
-	github.com/gophercloud/utils/v2 v2.0.0-20260922174841-b4759ea0529b
+	github.com/gophercloud/utils/v2 v2.0.0-20261130144151-10bef8345b5d
 	github.com/infobloxopen/infoblox-go-client/v2 v2.12.0
 	github.com/jellydator/ttlcache/v3 v3.4.1
 	github.com/joeig/go-powerdns/v3 v3.24.0

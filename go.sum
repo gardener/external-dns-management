@@ -586,8 +586,8 @@ github.com/googlecloudplatform/google-distributed-cloud-apis v0.0.0-202608242016
 github.com/googlecloudplatform/google-distributed-cloud-apis v0.0.0-20260824201624-0c18fa0ddc04/go.mod h1:6M6PSslRb+8R4QBRDuteW9d75FD6a+yzqEJRdlqHVS4=
 github.com/gophercloud/gophercloud/v2 v2.16.0 h1:qhQKoU5mNX8hp4YVN5eks8Y6zFFlBAMYCu55Fc+tGkc=
 github.com/gophercloud/gophercloud/v2 v2.16.0/go.mod h1:4fs5I9VH6Wg2LyocDL9xf0ASb8VD63tyLA8sgAX/69U=
-github.com/gophercloud/utils/v2 v2.0.0-20260922174841-b4759ea0529b h1:G2KBa3ku8mEUcjMRuJx7iSxWlX98uewBEPd9GXo3+tM=
-github.com/gophercloud/utils/v2 v2.0.0-20260922174841-b4759ea0529b/go.mod h1:lRwTjtOLb5RKkrSVZDvHoxYbzcIs5fO89Ll2CDCuwic=
+github.com/gophercloud/utils/v2 v2.0.0-20261130144151-10bef8345b5d h1:0GYmnbSG4J6lqrYUGTFm/5KRQhgZaB+ix9MjU/s9M78=
+github.com/gophercloud/utils/v2 v2.0.0-20261130144151-10bef8345b5d/go.mod h1:YgKL2gW4a4IrYCjXSuaJvMlU3sX+7T2w0d3Wd+4KUOA=
 github.com/gopherjs/gopherjs v0.0.0-20181017120253-0766667cb4d1/go.mod h1:wJfORRmW1u3UXTncJ5qlYoELFm8eSnnEO6hX4iZ3EWY=
 github.com/gopherjs/gopherjs v0.0.0-20200217142428-fce0ec30dd00/go.mod h1:wJfORRmW1u3UXTncJ5qlYoELFm8eSnnEO6hX4iZ3EWY=
 github.com/gorilla/handlers v1.4.2/go.mod h1:Qkdc/uu4tH4g6mTK6auzZ766c4CA0Ng8+o/OAirnOIQ=
