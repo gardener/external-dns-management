@@ -23,7 +23,7 @@ require (
 	github.com/gardener/gardener/pkg/apis v1.155.2
 	github.com/go-logr/logr v1.4.4
 	github.com/go-openapi/runtime v0.33.5
-	github.com/go-openapi/strfmt v0.27.4
+	github.com/go-openapi/strfmt v0.27.5
 	github.com/google/go-cmp v0.7.0
 	github.com/google/tink/go v1.7.0
 	github.com/google/uuid v1.6.0
