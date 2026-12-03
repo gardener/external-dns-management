@@ -12,7 +12,7 @@ on:
 
 jobs:
   prepare:
-    uses: gardener/cc-utils/.github/workflows/prepare.yaml@3fc32ad9ed44db21a091bff8a95de4b6dca10bd7 # 1.2884.0
+    uses: gardener/cc-utils/.github/workflows/prepare.yaml@0a7191e4f312b52d67d998ef94a445887aeac0da # 1.2886.0
     with:
       mode: ${{ inputs.mode }}
       version-commit-callback-action-path: .github/actions/prepare-release
@@ -28,7 +28,7 @@ jobs:
       packages: write
       id-token: write
     secrets: inherit
-    uses: gardener/cc-utils/.github/workflows/oci-ocm.yaml@3fc32ad9ed44db21a091bff8a95de4b6dca10bd7 # 1.2884.0
+    uses: gardener/cc-utils/.github/workflows/oci-ocm.yaml@0a7191e4f312b52d67d998ef94a445887aeac0da # 1.2886.0
     strategy:
       matrix:
         args:
@@ -55,7 +55,7 @@ jobs:
       contents: read
       packages: write
       id-token: write
-    uses: gardener/cc-utils/.github/workflows/helmchart-ocm.yaml@3fc32ad9ed44db21a091bff8a95de4b6dca10bd7 # 1.2884.0
+    uses: gardener/cc-utils/.github/workflows/helmchart-ocm.yaml@0a7191e4f312b52d67d998ef94a445887aeac0da # 1.2886.0
     with:
       name: dns-controller-manager
       dir: charts/external-dns-management
@@ -75,7 +75,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: '1.27'
-      - uses: gardener/cc-utils/.github/actions/trusted-checkout@3fc32ad9ed44db21a091bff8a95de4b6dca10bd7 # 1.2884.0
+      - uses: gardener/cc-utils/.github/actions/trusted-checkout@0a7191e4f312b52d67d998ef94a445887aeac0da # 1.2886.0
       - name: run-verify
         run: |
           set -euo pipefail
@@ -88,7 +88,7 @@ jobs:
           tar czf /tmp/blobs.d/gosec-report.tar.gz gosec-report.sarif
           tar czf /tmp/blobs.d/verify-log.tar.gz -C/tmp/blobs.d verify-log.txt
       - name: add-reports-to-component-descriptor
-        uses: gardener/cc-utils/.github/actions/export-ocm-fragments@3fc32ad9ed44db21a091bff8a95de4b6dca10bd7 # 1.2884.0
+        uses: gardener/cc-utils/.github/actions/export-ocm-fragments@0a7191e4f312b52d67d998ef94a445887aeac0da # 1.2886.0
         with:
           blobs-directory: /tmp/blobs.d
           ocm-resources: |
