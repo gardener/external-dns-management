@@ -10,6 +10,9 @@ on:
           the mode to use. either `snapshot` or `release`. Will affect effective version, as well
           as target-oci-registry.
 
+permissions:
+  contents: read
+
 jobs:
   prepare:
     uses: gardener/cc-utils/.github/workflows/prepare.yaml@0a7191e4f312b52d67d998ef94a445887aeac0da # 1.2886.0
@@ -17,6 +20,7 @@ jobs:
       mode: ${{ inputs.mode }}
       version-commit-callback-action-path: .github/actions/prepare-release
     permissions:
+      contents: read
       id-token: write
 
   oci-images:
