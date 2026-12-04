@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	goruntime "runtime"
 	"strconv"
@@ -164,6 +165,32 @@ func (o *options) Validate() error {
 	}
 	if targetClass := o.config.Controllers.Source.TargetClass; targetClass != nil && !dns.IsValidClass(*targetClass) {
 		return fmt.Errorf("invalid source-controllers target class: %q", *targetClass)
+	}
+	provider := &o.config.Controllers.DNSProvider
+	if gcp := provider.GCPConfig; gcp != nil {
+		if err := validateOriginURLs("gcp workload-identity allowed token URL", gcp.WorkloadIdentityConfig.AllowedTokenURLs); err != nil {
+			return err
+		}
+		if err := validateOriginURLs("gcp service-account allowed token URL", gcp.ServiceAccountConfig.AllowedTokenURLs); err != nil {
+			return err
+		}
+	}
+	if osc := provider.OpenStackConfig; osc != nil {
+		if err := validateOriginURLs("openstack allowed auth URL", osc.AllowedAuthURLs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateOriginURLs ensures each allow-list entry is a full origin URL (scheme://host[:port]).
+// A scheme-less entry would silently match nothing in the origin comparison at request time.
+func validateOriginURLs(name string, urls []string) error {
+	for _, u := range urls {
+		parsed, err := url.Parse(u)
+		if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+			return fmt.Errorf("invalid %s %q: must be a full origin URL (scheme://host[:port])", name, u)
+		}
 	}
 	return nil
 }
