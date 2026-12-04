@@ -10,6 +10,9 @@ on:
     types:
       - labeled
 
+permissions:
+  contents: read
+
 jobs:
   build:
     if: ${{ github.repository == 'gardener/external-dns-management' && (github.event_name != 'pull_request_target' || (github.event_name == 'pull_request_target' && github.event.label.name == vars.DEFAULT_LABEL_OK_TO_TEST && vars.DEFAULT_LABEL_OK_TO_TEST != '')) }}
