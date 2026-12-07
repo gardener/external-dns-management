@@ -85,16 +85,6 @@ func (a *adapter) ValidateCredentialsAndProviderConfig(properties utils.Properti
 	return a.checks.ValidateProperties(a.ProviderType(), properties)
 }
 
-type lightCredentialsFile struct {
-	Type string `json:"type"`
-
-	// Service Account fields
-	Name         string `json:"name"`
-	PrivateKeyID string `json:"private_key_id"`
-	PrivateKey   string `json:"private_key"` // #nosec G117 - false positive
-	Project      string `json:"project"`
-}
-
 var projectIDRegexp = regexp.MustCompile(`^(?P<project>[a-z][a-z0-9-]{4,30}[a-z0-9])$`)
 
 func validateServiceAccountJSON(data []byte) (auth.ServiceAccount, error) {
