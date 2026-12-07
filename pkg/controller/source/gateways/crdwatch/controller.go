@@ -5,21 +5,21 @@
 package crdwatch
 
 import (
+	"bytes"
 	"fmt"
 	"os"
+	"reflect"
 	"time"
 
 	"github.com/gardener/controller-manager-library/pkg/controllermanager/controller"
 	"github.com/gardener/controller-manager-library/pkg/controllermanager/controller/reconcile"
 	"github.com/gardener/controller-manager-library/pkg/logger"
 	"github.com/gardener/controller-manager-library/pkg/resources"
-	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
-	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/apimachinery/pkg/util/sets"
-
 	"github.com/gardener/external-dns-management/pkg/controller/source/gateways/gatewayapi"
 	"github.com/gardener/external-dns-management/pkg/controller/source/gateways/istio"
 	"github.com/gardener/external-dns-management/pkg/dns/source"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	"k8s.io/apimachinery/pkg/labels"
 )
 
 const CONTROLLER = "watch-gateways-crds"
@@ -36,7 +36,35 @@ type reconciler struct {
 	reconcile.DefaultReconciler
 	controller controller.Interface
 
-	currentActivated sets.Set[string]
+	currentActivated *activeCustomResourceDefinitions
+}
+
+type activeCustomResourceDefinitions struct {
+	istioPresent        bool
+	gatewayapiPresent   bool
+	grcpRoutePresent    bool
+	tlsRoutePresent     bool
+	listenerSetsPresent bool
+}
+
+func (a activeCustomResourceDefinitions) String() string {
+	buf := bytes.Buffer{}
+	if a.istioPresent {
+		buf.WriteString("istio ")
+	}
+	if a.gatewayapiPresent {
+		buf.WriteString("gatewayAPI ")
+		if a.grcpRoutePresent {
+			buf.WriteString("w/GRPCRoute ")
+		}
+		if a.tlsRoutePresent {
+			buf.WriteString("w/TLSRoute ")
+		}
+		if a.listenerSetsPresent {
+			buf.WriteString("w/ListenerSets")
+		}
+	}
+	return buf.String()
 }
 
 var _ reconcile.Interface = &reconciler{}
@@ -56,12 +84,12 @@ func (r *reconciler) Setup() error {
 		return fmt.Errorf("could not check for relevant CRDs: %w", err)
 	}
 
-	if gatewayapi.Deactivated && toBeActivated.Has("gateway.networking.k8s.io") {
+	if gatewayapi.Deactivated && toBeActivated.gatewayapiPresent {
 		r.controller.Info("### k8s gateway relevant CRDs found but gatewayapi source controller deactivated: need to restart to initialise controller")
 		os.Exit(3)
 	}
 
-	if istio.Deactivated && toBeActivated.Has("networking.istio.io") {
+	if istio.Deactivated && toBeActivated.istioPresent {
 		r.controller.Info("### istio relevant CRDs found but istio source controller deactivated: need to restart to initialise controller")
 		os.Exit(3)
 	}
@@ -88,8 +116,16 @@ func (r *reconciler) checkRelevantCRDChange(logger logger.LogContext, obj resour
 		if err != nil {
 			return reconcile.Failed(logger, fmt.Errorf("could not check for relevant CRDs: %w", err))
 		}
-		if !toBeActivated.Equal(r.currentActivated) {
-			logger.Infof("activated groups changed from %v to %v: need to restart to update controllers", r.currentActivated, toBeActivated)
+		if !reflect.DeepEqual(toBeActivated, r.currentActivated) {
+			from := "nil"
+			to := "nil"
+			if r.currentActivated != nil {
+				from = fmt.Sprintf("%v", r.currentActivated)
+			}
+			if toBeActivated != nil {
+				to = fmt.Sprintf("%v", toBeActivated)
+			}
+			logger.Infof("activated groups changed from %s to %s: need to restart to update controllers", from, to)
 			os.Exit(3)
 		}
 	}
@@ -100,9 +136,7 @@ func (r *reconciler) Deleted(logger logger.LogContext, _ resources.ClusterObject
 	return reconcile.Succeeded(logger)
 }
 
-func (r *reconciler) checkRelevantCRDs() (sets.Set[string], error) {
-	relevantCRDsGatewayapi := sets.New[string]("gateways.gateway.networking.k8s.io", "httproutes.gateway.networking.k8s.io")
-	relevantCRDsIstio := sets.New[string]("gateways.networking.istio.io", "virtualservices.networking.istio.io")
+func (r *reconciler) checkRelevantCRDs() (*activeCustomResourceDefinitions, error) {
 	res, err := r.controller.GetMainCluster().Resources().GetByExample(&apiextensionsv1.CustomResourceDefinition{})
 	if err != nil {
 		return nil, err
@@ -113,25 +147,26 @@ func (r *reconciler) checkRelevantCRDs() (sets.Set[string], error) {
 	}
 	countGatewayapiCRDs := 0
 	countIstioCRDs := 0
+	var result activeCustomResourceDefinitions
 	for _, item := range list {
 		crd := item.Data().(*apiextensionsv1.CustomResourceDefinition)
-		name := crdName(crd)
-		if relevantCRDsGatewayapi.Has(name) {
-			countGatewayapiCRDs++
-		}
-		if relevantCRDsIstio.Has(name) {
+		switch crdName(crd) {
+		case "gateways.networking.istio.io", "virtualservices.networking.istio.io":
 			countIstioCRDs++
+		case "gateways.gateway.networking.k8s.io", "httproutes.gateway.networking.k8s.io":
+			countGatewayapiCRDs++
+		case "grpcroutes.gateway.networking.k8s.io":
+			result.grcpRoutePresent = true
+		case "tlsroutes.gateway.networking.k8s.io":
+			result.tlsRoutePresent = true
+		case "listenersets.gateway.networking.k8s.io":
+			result.listenerSetsPresent = true
 		}
 	}
 
-	activatedGroups := sets.New[string]()
-	if countGatewayapiCRDs == 2 {
-		activatedGroups.Insert("gateway.networking.k8s.io")
-	}
-	if countIstioCRDs == 2 {
-		activatedGroups.Insert("networking.istio.io")
-	}
-	return activatedGroups, nil
+	result.gatewayapiPresent = countGatewayapiCRDs == 2
+	result.istioPresent = countIstioCRDs == 2
+	return &result, nil
 }
 
 func crdName(crd *apiextensionsv1.CustomResourceDefinition) string {

@@ -16,6 +16,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	gatewayapisv1 "sigs.k8s.io/gateway-api/apis/v1"
+	gatewayapisv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
 	gatewayapisv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 )
 
@@ -48,64 +49,89 @@ func (l *cachedNamespaceLister) NamespaceLabels(name string) (labels.Set, error)
 }
 
 // attachedListeners returns the subset of the given (referenced) listeners that accept the
-// HTTPRoute from routeNamespace per Gateway API allowedRoutes semantics (kinds and namespaces).
+// route per Gateway API allowedRoutes semantics (kinds and namespaces).
 // The namespace default (unset allowedRoutes) is "Same", i.e. only the gateway's own namespace.
-func attachedListeners(log logger.LogContext, nsLister namespaceLister, gatewayNamespace, routeNamespace string, listeners []gatewayapisv1.Listener) ([]gatewayapisv1.Listener, error) {
+func attachedListeners(log logger.LogContext, nsLister namespaceLister, gatewayNamespace string, route resources.ObjectData, listeners []gatewayapisv1.Listener) ([]gatewayapisv1.Listener, error) {
 	var attached []gatewayapisv1.Listener
 	for _, listener := range listeners {
-		if !listenerAllowsHTTPRoute(listener) {
+		if !listenerAllowsRoute(listener, routeKind(route)) {
 			continue
 		}
 		ar := listener.AllowedRoutes
 		from := gatewayapisv1.NamespacesFromSame
-		if ar != nil && ar.Namespaces != nil && ar.Namespaces.From != nil {
-			from = *ar.Namespaces.From
+		var selector *metav1.LabelSelector
+		if ar != nil && ar.Namespaces != nil {
+			if ar.Namespaces.From != nil {
+				from = *ar.Namespaces.From
+			}
+			selector = ar.Namespaces.Selector
 		}
-		switch from {
-		case gatewayapisv1.NamespacesFromSame:
-			if routeNamespace == gatewayNamespace {
-				attached = append(attached, listener)
-			}
-		case gatewayapisv1.NamespacesFromAll:
+		ok, err := namespaceAllowed(log, nsLister, from, selector, gatewayNamespace, route.GetNamespace())
+		if err != nil {
+			return nil, err
+		}
+		if ok {
 			attached = append(attached, listener)
-		case gatewayapisv1.NamespacesFromSelector:
-			if ar.Namespaces.Selector == nil {
-				continue
-			}
-			selector, err := metav1.LabelSelectorAsSelector(ar.Namespaces.Selector)
-			if err != nil {
-				// the CRD does not validate selector operators; an invalid one admits nothing
-				// instead of aborting the reconcile, which would block cleanup
-				log.Warnf("ignoring listener with invalid allowedRoutes namespace selector: %s", err)
-				continue
-			}
-			nsLabels, err := nsLister.NamespaceLabels(routeNamespace)
-			if err != nil {
-				if apierrors.IsNotFound(err) {
-					continue // deleted namespace matches no selector; let cleanup proceed
-				}
-				return nil, err
-			}
-			if selector.Matches(nsLabels) {
-				attached = append(attached, listener)
-			}
 		}
 	}
 	return attached, nil
 }
 
-// listenerAllowsHTTPRoute reports whether the listener's allowedRoutes.kinds permit HTTPRoutes.
-func listenerAllowsHTTPRoute(listener gatewayapisv1.Listener) bool {
+// listenerSetAllowed reports whether the gateway admits the ListenerSet per spec.allowedListeners.
+// The default (unset allowedListeners) is "None", i.e. no ListenerSets.
+func listenerSetAllowed(log logger.LogContext, nsLister namespaceLister, gateway resources.ObjectData, ls *gatewayapisv1.ListenerSet) (bool, error) {
+	al := gatewayAllowedListeners(gateway)
+	if al == nil || al.Namespaces == nil || al.Namespaces.From == nil {
+		return false, nil
+	}
+	return namespaceAllowed(log, nsLister, *al.Namespaces.From, al.Namespaces.Selector, gateway.GetNamespace(), ls.Namespace)
+}
+
+// namespaceAllowed evaluates a Same/All/Selector/None namespace restriction of the gateway for an object in namespace.
+func namespaceAllowed(log logger.LogContext, nsLister namespaceLister, from gatewayapisv1.FromNamespaces, sel *metav1.LabelSelector, gatewayNamespace, namespace string) (bool, error) {
+	switch from {
+	case gatewayapisv1.NamespacesFromSame:
+		return namespace == gatewayNamespace, nil
+	case gatewayapisv1.NamespacesFromAll:
+		return true, nil
+	case gatewayapisv1.NamespacesFromSelector:
+		if sel == nil {
+			return false, nil
+		}
+		selector, err := metav1.LabelSelectorAsSelector(sel)
+		if err != nil {
+			// the CRD does not validate selector operators; an invalid one admits nothing
+			// instead of aborting the reconcile, which would block cleanup
+			log.Warnf("ignoring invalid namespace selector: %s", err)
+			return false, nil
+		}
+		nsLabels, err := nsLister.NamespaceLabels(namespace)
+		if err != nil {
+			if apierrors.IsNotFound(err) {
+				return false, nil // deleted namespace matches no selector; let cleanup proceed
+			}
+			return false, err
+		}
+		return selector.Matches(nsLabels), nil
+	}
+	return false, nil
+}
+
+// listenerAllowsRoute reports whether the listener's allowedRoutes.kinds permit routes of the given kind.
+func listenerAllowsRoute(listener gatewayapisv1.Listener, kind string) bool {
 	if listener.AllowedRoutes == nil || len(listener.AllowedRoutes.Kinds) == 0 {
-		// the default kinds follow the protocol; only TLS/TCP/UDP listeners cannot carry HTTPRoutes
+		// the default kinds follow the protocol: TLSRoutes need TLS listeners,
+		// HTTPRoutes and GRPCRoutes cannot use TLS/TCP/UDP listeners
 		switch listener.Protocol {
-		case gatewayapisv1.TLSProtocolType, gatewayapisv1.TCPProtocolType, gatewayapisv1.UDPProtocolType:
+		case gatewayapisv1.TLSProtocolType:
+			return kind == GroupKindTLSRoute.Kind
+		case gatewayapisv1.TCPProtocolType, gatewayapisv1.UDPProtocolType:
 			return false
 		}
-		return true
+		return kind == GroupKindHTTPRoute.Kind || kind == GroupKindGRPCRoute.Kind
 	}
-	for _, kind := range listener.AllowedRoutes.Kinds {
-		if (kind.Group == nil || *kind.Group == gatewayapisv1.GroupName) && kind.Kind == "HTTPRoute" {
+	for _, k := range listener.AllowedRoutes.Kinds {
+		if (k.Group == nil || *k.Group == gatewayapisv1.GroupName) && string(k.Kind) == kind {
 			return true
 		}
 	}
@@ -134,16 +160,35 @@ func hostnameWithin(host, listenerHost string) bool {
 	return host == listenerHost || (strings.HasPrefix(listenerHost, "*.") && strings.HasSuffix(host, listenerHost[1:]))
 }
 
-// routeHostnames returns the hostnames of a route of either API version
-// (v1beta1.Hostname is an alias for v1.Hostname).
+// routeHostnames returns the hostnames of a route of any supported kind and API version
+// (v1beta1/v1alpha2 Hostname is an alias for v1.Hostname).
 func routeHostnames(route resources.ObjectData) []gatewayapisv1.Hostname {
 	switch data := route.(type) {
 	case *gatewayapisv1.HTTPRoute:
 		return data.Spec.Hostnames
 	case *gatewayapisv1beta1.HTTPRoute:
 		return data.Spec.Hostnames
+	case *gatewayapisv1.GRPCRoute:
+		return data.Spec.Hostnames
+	case *gatewayapisv1.TLSRoute:
+		return data.Spec.Hostnames
+	case *gatewayapisv1alpha2.TLSRoute:
+		return data.Spec.Hostnames
 	}
 	return nil
+}
+
+// routeKind returns the kind of a route, or "" for unsupported objects.
+func routeKind(route resources.ObjectData) string {
+	switch route.(type) {
+	case *gatewayapisv1.HTTPRoute, *gatewayapisv1beta1.HTTPRoute:
+		return GroupKindHTTPRoute.Kind
+	case *gatewayapisv1.GRPCRoute:
+		return GroupKindGRPCRoute.Kind
+	case *gatewayapisv1.TLSRoute, *gatewayapisv1alpha2.TLSRoute:
+		return GroupKindTLSRoute.Kind
+	}
+	return ""
 }
 
 // gatewayListeners returns the listeners of a gateway of either API version
@@ -158,13 +203,30 @@ func gatewayListeners(obj resources.ObjectData) []gatewayapisv1.Listener {
 	return nil
 }
 
-// routeParentRefs returns the parentRefs of a route of either API version
-// (v1beta1.ParentReference is an alias for v1.ParentReference).
+// gatewayAllowedListeners returns spec.allowedListeners of a gateway of either API version.
+func gatewayAllowedListeners(obj resources.ObjectData) *gatewayapisv1.AllowedListeners {
+	switch data := obj.(type) {
+	case *gatewayapisv1.Gateway:
+		return data.Spec.AllowedListeners
+	case *gatewayapisv1beta1.Gateway:
+		return data.Spec.AllowedListeners
+	}
+	return nil
+}
+
+// routeParentRefs returns the parentRefs of a route of any supported kind and API version
+// (v1beta1/v1alpha2 ParentReference is an alias for v1.ParentReference).
 func routeParentRefs(route resources.ObjectData) []gatewayapisv1.ParentReference {
 	switch data := route.(type) {
 	case *gatewayapisv1.HTTPRoute:
 		return data.Spec.ParentRefs
 	case *gatewayapisv1beta1.HTTPRoute:
+		return data.Spec.ParentRefs
+	case *gatewayapisv1.GRPCRoute:
+		return data.Spec.ParentRefs
+	case *gatewayapisv1.TLSRoute:
+		return data.Spec.ParentRefs
+	case *gatewayapisv1alpha2.TLSRoute:
 		return data.Spec.ParentRefs
 	}
 	return nil

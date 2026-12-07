@@ -37,6 +37,9 @@ rules:
   resources:
   - gateways
   - httproutes
+  - grpcroutes
+  - tlsroutes
+  - listenersets
   verbs:
   - get
   - list

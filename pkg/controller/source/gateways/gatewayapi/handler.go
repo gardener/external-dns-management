@@ -13,6 +13,7 @@ import (
 	"github.com/gardener/controller-manager-library/pkg/resources"
 	"github.com/gardener/controller-manager-library/pkg/utils"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	gatewayapisv1 "sigs.k8s.io/gateway-api/apis/v1"
 	gatewayapisv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 
@@ -20,13 +21,14 @@ import (
 	"github.com/gardener/external-dns-management/pkg/dns/source"
 )
 
-type httpRouteLister interface {
-	ListHTTPRoutes(gateway *resources.ObjectName) ([]resources.ObjectData, error)
+type routeLister interface {
+	// ListAttached lists routes and listener sets attached to the gateway (all if gateway is nil).
+	ListAttached(gateway *resources.ObjectName) ([]resources.ObjectData, error)
 }
 
 type gatewaySource struct {
 	source.DefaultDNSSource
-	lister   httpRouteLister
+	lister   routeLister
 	nsLister namespaceLister
 	state    *routesState
 }
@@ -48,18 +50,18 @@ func NewGatewaySource(c controller.Interface) (source.DNSSource, error) {
 	return newGatewaySourceWithRouteLister(lister, nsLister, state)
 }
 
-func newGatewaySourceWithRouteLister(lister httpRouteLister, nsLister namespaceLister, state *routesState) (source.DNSSource, error) {
+func newGatewaySourceWithRouteLister(lister routeLister, nsLister namespaceLister, state *routesState) (source.DNSSource, error) {
 	return &gatewaySource{lister: lister, nsLister: nsLister, DefaultDNSSource: source.NewDefaultDNSSource(nil), state: state}, nil
 }
 
 func (s *gatewaySource) Setup() error {
-	routes, err := s.lister.ListHTTPRoutes(nil)
+	routes, err := s.lister.ListAttached(nil)
 	if err != nil {
 		return err
 	}
 	for _, route := range routes {
 		gateways := extractGatewayNames(route)
-		s.state.AddRoute(resources.NewObjectNameForData(route), gateways)
+		s.state.AddRoute(routeStateName(route), gateways)
 	}
 	return nil
 }
@@ -111,7 +113,7 @@ func (s *gatewaySource) extractServerHosts(log logger.LogContext, obj resources.
 		return nil, fmt.Errorf("unexpected istio gateway type: %#v", obj)
 	}
 
-	routes, err := s.lister.ListHTTPRoutes(new(resources.NewObjectNameForData(obj)))
+	routes, err := s.lister.ListAttached(new(resources.NewObjectNameForData(obj)))
 	if err != nil {
 		return nil, err
 	}
@@ -132,11 +134,25 @@ func (s *gatewaySource) extractServerHosts(log logger.LogContext, obj resources.
 	gatewayName := resources.NewObjectNameForData(obj)
 
 	for _, route := range routes {
+		if ls, ok := route.(*gatewayapisv1.ListenerSet); ok {
+			allowed, err := listenerSetAllowed(log, s.nsLister, obj, ls)
+			if err != nil {
+				return nil, err
+			}
+			if allowed {
+				for _, listener := range ls.Spec.Listeners {
+					if listener.Hostname != nil {
+						hosts = addHost(hosts, string(*listener.Hostname))
+					}
+				}
+			}
+			continue
+		}
 		listeners, ok := referencedListeners(route, gatewayName, allListeners)
 		if !ok {
 			continue
 		}
-		attached, err := attachedListeners(log, s.nsLister, gatewayName.Namespace(), route.GetNamespace(), listeners)
+		attached, err := attachedListeners(log, s.nsLister, gatewayName.Namespace(), route, listeners)
 		if err != nil {
 			return nil, err
 		}
@@ -186,33 +202,55 @@ func (s *gatewaySource) getTargets(obj resources.ObjectData) utils.StringSet {
 	}
 }
 
-var _ httpRouteLister = &httprouteLister{}
+var _ routeLister = &routeResources{}
 
-type httprouteLister struct {
-	httprouteResources resources.Interface
+type routeResources struct {
+	// optional resources are nil if their CRD is not deployed
+	resources []resources.Interface
 }
 
-func newServiceLister(c controller.Interface) (*httprouteLister, error) {
-	httprouteResources, err := c.GetMainCluster().Resources().GetByGK(resources.NewGroupKind(Group, "HTTPRoute"))
+func newServiceLister(c controller.Interface) (*routeResources, error) {
+	httprouteResources, err := c.GetMainCluster().Resources().GetByGK(GroupKindHTTPRoute)
 	if err != nil {
 		return nil, err
 	}
-	return &httprouteLister{httprouteResources: httprouteResources}, nil
+	l := &routeResources{resources: []resources.Interface{httprouteResources}}
+	for _, gk := range []schema.GroupKind{GroupKindGRPCRoute, GroupKindTLSRoute, GroupKindListenerSet} {
+		res, err := c.GetMainCluster().Resources().GetByGK(gk)
+		if err != nil {
+			if isMissingResource(err, gk) {
+				continue
+			}
+			return nil, fmt.Errorf("newServiceLister() failed for %s: %s", gk, err)
+		}
+		l.resources = append(l.resources, res)
+	}
+	return l, nil
 }
 
-func (l *httprouteLister) ListHTTPRoutes(gateway *resources.ObjectName) ([]resources.ObjectData, error) {
-	objs, err := l.httprouteResources.List(metav1.ListOptions{})
-	if err != nil {
-		return nil, err
+func (l *routeResources) ListAttached(gateway *resources.ObjectName) ([]resources.ObjectData, error) {
+	var all []resources.ObjectData
+	for _, res := range l.resources {
+		objs, err := res.List(metav1.ListOptions{})
+		if err != nil {
+			return nil, err
+		}
+		for _, obj := range objs {
+			all = append(all, obj.Data())
+		}
+	}
+	return filterAttached(all, gateway), nil
+}
+
+func filterAttached(objs []resources.ObjectData, gateway *resources.ObjectName) []resources.ObjectData {
+	if gateway == nil {
+		return objs
 	}
 	var array []resources.ObjectData
 	for _, obj := range objs {
-		gateways := extractGatewayNames(obj.Data())
-		for g := range gateways {
-			if gateway == nil || g == *gateway {
-				array = append(array, obj.Data())
-			}
+		if extractGatewayNames(obj).Contains(*gateway) {
+			array = append(array, obj)
 		}
 	}
-	return array, nil
+	return array
 }
