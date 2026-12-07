@@ -22,6 +22,7 @@ import (
 
 type httpRouteLister interface {
 	ListHTTPRoutes(gateway *resources.ObjectName) ([]resources.ObjectData, error)
+	ListGRPCRoutes(gateway *resources.ObjectName) ([]resources.ObjectData, error)
 }
 
 type gatewaySource struct {
@@ -52,9 +53,14 @@ func (s *gatewaySource) Setup() error {
 	if err != nil {
 		return err
 	}
+	grpcRoutes, err := s.lister.ListGRPCRoutes(nil)
+	if err != nil {
+		return err
+	}
+	routes = append(routes, grpcRoutes...)
 	for _, route := range routes {
 		gateways := extractGatewayNames(route)
-		s.state.AddRoute(resources.NewObjectNameForData(route), gateways)
+		s.state.AddRoute(routeStateName(route), gateways)
 	}
 	return nil
 }
@@ -110,6 +116,11 @@ func (s *gatewaySource) extractServerHosts(obj resources.ObjectData) ([]string, 
 	if err != nil {
 		return nil, err
 	}
+	grpcRoutes, err := s.lister.ListGRPCRoutes(new(resources.NewObjectNameForData(obj)))
+	if err != nil {
+		return nil, err
+	}
+	routes = append(routes, grpcRoutes...)
 
 	addHost := func(hosts []string, host string) []string {
 		for _, h := range hosts {
@@ -130,6 +141,10 @@ func (s *gatewaySource) extractServerHosts(obj resources.ObjectData) ([]string, 
 				hosts = addHost(hosts, string(h))
 			}
 		case *gatewayapisv1beta1.HTTPRoute:
+			for _, h := range r.Spec.Hostnames {
+				hosts = addHost(hosts, string(h))
+			}
+		case *gatewayapisv1.GRPCRoute:
 			for _, h := range r.Spec.Hostnames {
 				hosts = addHost(hosts, string(h))
 			}
@@ -181,18 +196,43 @@ var _ httpRouteLister = &httprouteLister{}
 
 type httprouteLister struct {
 	httprouteResources resources.Interface
+	grpcRouteResources resources.Interface
 }
 
 func newServiceLister(c controller.Interface) (*httprouteLister, error) {
-	httprouteResources, err := c.GetMainCluster().Resources().GetByGK(resources.NewGroupKind(Group, "HTTPRoute"))
+	httprouteResources, err := c.GetMainCluster().Resources().GetByGK(GroupKindHTTPRoute)
 	if err != nil {
 		return nil, err
 	}
-	return &httprouteLister{httprouteResources: httprouteResources}, nil
+	grpcRouteResources, err := c.GetMainCluster().Resources().GetByGK(GroupKindGRPCRoute)
+	if err != nil && !isMissingResource(err, GroupKindGRPCRoute) {
+		return nil, err
+	}
+	return &httprouteLister{httprouteResources: httprouteResources, grpcRouteResources: grpcRouteResources}, nil
 }
 
 func (l *httprouteLister) ListHTTPRoutes(gateway *resources.ObjectName) ([]resources.ObjectData, error) {
 	objs, err := l.httprouteResources.List(metav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	var array []resources.ObjectData
+	for _, obj := range objs {
+		gateways := extractGatewayNames(obj.Data())
+		for g := range gateways {
+			if gateway == nil || g == *gateway {
+				array = append(array, obj.Data())
+			}
+		}
+	}
+	return array, nil
+}
+
+func (l *httprouteLister) ListGRPCRoutes(gateway *resources.ObjectName) ([]resources.ObjectData, error) {
+	if l.grpcRouteResources == nil {
+		return nil, nil
+	}
+	objs, err := l.grpcRouteResources.List(metav1.ListOptions{})
 	if err != nil {
 		return nil, err
 	}

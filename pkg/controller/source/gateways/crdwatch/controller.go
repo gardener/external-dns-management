@@ -101,7 +101,7 @@ func (r *reconciler) Deleted(logger logger.LogContext, _ resources.ClusterObject
 }
 
 func (r *reconciler) checkRelevantCRDs() (sets.Set[string], error) {
-	relevantCRDsGatewayapi := sets.New[string]("gateways.gateway.networking.k8s.io", "httproutes.gateway.networking.k8s.io")
+	relevantCRDsGatewayapi := sets.New[string]("gateways.gateway.networking.k8s.io", "httproutes.gateway.networking.k8s.io", "grpcroutes.gateway.networking.k8s.io")
 	relevantCRDsIstio := sets.New[string]("gateways.networking.istio.io", "virtualservices.networking.istio.io")
 	res, err := r.controller.GetMainCluster().Resources().GetByExample(&apiextensionsv1.CustomResourceDefinition{})
 	if err != nil {
@@ -113,11 +113,16 @@ func (r *reconciler) checkRelevantCRDs() (sets.Set[string], error) {
 	}
 	countGatewayapiCRDs := 0
 	countIstioCRDs := 0
+	grpcRouteCRDPresent := false
 	for _, item := range list {
 		crd := item.Data().(*apiextensionsv1.CustomResourceDefinition)
 		name := crdName(crd)
 		if relevantCRDsGatewayapi.Has(name) {
-			countGatewayapiCRDs++
+			if name == "grpcroutes.gateway.networking.k8s.io" {
+				grpcRouteCRDPresent = true
+			} else {
+				countGatewayapiCRDs++
+			}
 		}
 		if relevantCRDsIstio.Has(name) {
 			countIstioCRDs++
@@ -127,6 +132,9 @@ func (r *reconciler) checkRelevantCRDs() (sets.Set[string], error) {
 	activatedGroups := sets.New[string]()
 	if countGatewayapiCRDs == 2 {
 		activatedGroups.Insert("gateway.networking.k8s.io")
+	}
+	if grpcRouteCRDPresent {
+		activatedGroups.Insert("gateway.networking.k8s.io/grpc-route")
 	}
 	if countIstioCRDs == 2 {
 		activatedGroups.Insert("networking.istio.io")

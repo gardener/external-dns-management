@@ -242,14 +242,42 @@ var _ = Describe("Kubernetes Networking Gateway Handler", func() {
 			},
 		}, nil, nil),
 	)
+	It("includes hostnames from an attached GRPCRoute", func() {
+		gateway := &gatewayapisv1.Gateway{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: "test",
+				Name: "g1",
+				Annotations: map[string]string{dnssource.DNS_ANNOTATION: "grpc.example.com"},
+			},
+		}
+		grpcRoute := &gatewayapisv1.GRPCRoute{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "grpc"},
+			Spec: gatewayapisv1.GRPCRouteSpec{
+				CommonRouteSpec: gatewayapisv1.CommonRouteSpec{ParentRefs: []gatewayapisv1.ParentReference{{Name: "g1"}}},
+				Hostnames: []gatewayapisv1.Hostname{"grpc.example.com"},
+			},
+		}
+		handler, err := newGatewaySourceWithRouteLister(&testRouteLister{grpcRoutes: []*gatewayapisv1.GRPCRoute{grpcRoute}}, newState())
+		Expect(err).To(Succeed())
+		current := &dnssource.DNSCurrentState{
+			Names: map[dns.DNSSetName]*dnssource.DNSState{},
+			Targets: utils.StringSet{},
+			AnnotatedNames: utils.NewStringSet("grpc.example.com"),
+		}
+		actual, err := handler.GetDNSInfo(log, gateway, current)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(*actual).To(Equal(*makeDNSInfo([]string{"grpc.example.com"}, nil)))
+		Expect(extractGatewayNames(grpcRoute)).To(ContainElement(resources.NewObjectName("test", "g1")))
+	})
+
 })
 
 type testRouteLister struct {
 	routes []*gatewayapisv1.HTTPRoute
+	grpcRoutes []*gatewayapisv1.GRPCRoute
 }
 
 var _ httpRouteLister = &testRouteLister{}
-
 func (t testRouteLister) ListHTTPRoutes(gateway *resources.ObjectName) ([]resources.ObjectData, error) {
 	var filtered []resources.ObjectData
 	for _, r := range t.routes {
@@ -257,6 +285,19 @@ func (t testRouteLister) ListHTTPRoutes(gateway *resources.ObjectName) ([]resour
 			if gateway == nil ||
 				(ref.Namespace == nil || string(*ref.Namespace) == (*gateway).Namespace()) && string(ref.Name) == (*gateway).Name() {
 				filtered = append(filtered, r)
+			}
+		}
+	}
+	return filtered, nil
+}
+
+func (t testRouteLister) ListGRPCRoutes(gateway *resources.ObjectName) ([]resources.ObjectData, error) {
+	var filtered []resources.ObjectData
+	for _, route := range t.grpcRoutes {
+		for _, ref := range route.Spec.ParentRefs {
+			if gateway == nil ||
+				(ref.Namespace == nil || string(*ref.Namespace) == (*gateway).Namespace()) && string(ref.Name) == (*gateway).Name() {
+				filtered = append(filtered, route)
 			}
 		}
 	}

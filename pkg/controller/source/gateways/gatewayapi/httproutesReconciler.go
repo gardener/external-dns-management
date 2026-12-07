@@ -31,21 +31,22 @@ type httproutesReconciler struct {
 
 func (r *httproutesReconciler) Reconcile(logger logger.LogContext, obj resources.Object) reconcile.Status {
 	gateways := extractGatewayNames(obj.Data())
-	oldGateways := r.state.AddRoute(obj.ObjectName(), gateways)
+	oldGateways := r.state.AddRoute(routeStateName(obj.Data()), gateways)
 	gateways.Add(oldGateways...)
 	r.triggerGateways(obj.ClusterKey().Cluster(), gateways)
 	return reconcile.Succeeded(logger)
 }
 
 func (r *httproutesReconciler) Delete(logger logger.LogContext, obj resources.Object) reconcile.Status {
-	r.state.RemoveRoute(obj.ObjectName())
+	r.state.RemoveRoute(routeStateName(obj.Data()))
 	r.triggerGateways(obj.ClusterKey().Cluster(), extractGatewayNames(obj.Data()))
 	return reconcile.Succeeded(logger)
 }
 
 func (r *httproutesReconciler) Deleted(logger logger.LogContext, key resources.ClusterObjectKey) reconcile.Status {
-	gateways := r.state.MatchingGatewaysByRoute(key.ObjectName())
-	r.state.RemoveRoute(key.ObjectName())
+	routeName := key.ObjectName()
+	gateways := r.state.MatchingGatewaysByRoute(routeName)
+	r.state.RemoveRoute(routeName)
 	r.triggerGateways(key.Cluster(), resources.NewObjectNameSetByArray(gateways))
 	return reconcile.Succeeded(logger)
 }
@@ -54,6 +55,14 @@ func (r *httproutesReconciler) triggerGateways(cluster string, gateways resource
 	for g := range gateways {
 		_ = r.controller.EnqueueKey(resources.NewClusterKeyForObject(cluster, g.ForGroupKind(GroupKindGateway)))
 	}
+}
+
+func routeStateName(route resources.ObjectData) resources.ObjectName {
+	name := resources.NewObjectNameForData(route)
+	if _, ok := route.(*gatewayapisv1.GRPCRoute); ok {
+		return resources.NewObjectName(name.Namespace(), "GRPCRoute/"+name.Name())
+	}
+	return name
 }
 
 func extractGatewayNames(route resources.ObjectData) resources.ObjectNameSet {
@@ -71,6 +80,17 @@ func extractGatewayNames(route resources.ObjectData) resources.ObjectNameSet {
 			}
 		}
 	case *gatewayapisv1beta1.HTTPRoute:
+		for _, ref := range data.Spec.ParentRefs {
+			if (ref.Group == nil || string(*ref.Group) == GroupKindGateway.Group) &&
+				(ref.Kind == nil || string(*ref.Kind) == GroupKindGateway.Kind) {
+				namespace := data.Namespace
+				if ref.Namespace != nil {
+					namespace = string(*ref.Namespace)
+				}
+				gatewayNames.Add(resources.NewObjectName(namespace, string(ref.Name)))
+			}
+		}
+	case *gatewayapisv1.GRPCRoute:
 		for _, ref := range data.Spec.ParentRefs {
 			if (ref.Group == nil || string(*ref.Group) == GroupKindGateway.Group) &&
 				(ref.Kind == nil || string(*ref.Kind) == GroupKindGateway.Kind) {
