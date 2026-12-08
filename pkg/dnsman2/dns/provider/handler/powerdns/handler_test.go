@@ -24,7 +24,7 @@ var _ = Describe("sanitizePowerDNSError", func() {
 	})
 
 	It("unwraps a wrapped typed error before sanitizing", func() {
-		httpErr := &powerdns.Error{StatusCode: 418, Message: "metadata-oracle-leak"}
+		var httpErr error = &powerdns.Error{StatusCode: 418, Message: "metadata-oracle-leak"}
 		sanitized := sanitizePowerDNSError(msg, fmt.Errorf("wrapped: %w", httpErr))
 		Expect(sanitized.Error()).To(ContainSubstring("418"))
 		Expect(sanitized.Error()).NotTo(ContainSubstring("metadata-oracle-leak"))
