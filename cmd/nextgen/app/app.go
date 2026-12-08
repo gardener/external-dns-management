@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	goruntime "runtime"
+	"slices"
 	"strconv"
 	"time"
 
@@ -181,10 +182,10 @@ func (o *options) Validate() error {
 		}
 	}
 	if gdc := provider.GDCConfig; gdc != nil {
-		if err := validateOriginURLs("gdch allowed token URI", gdc.AllowedTokenURIs); err != nil {
+		if err := validateOriginURLs("gdch allowed token URI", gdc.AllowedTokenURIs, "https"); err != nil {
 			return err
 		}
-		if err := validateOriginURLs("gdch allowed org-cluster URL", gdc.AllowedOrgClusterURLs); err != nil {
+		if err := validateOriginURLs("gdch allowed org-cluster URL", gdc.AllowedOrgClusterURLs, "https"); err != nil {
 			return err
 		}
 	}
@@ -193,11 +194,15 @@ func (o *options) Validate() error {
 
 // validateOriginURLs ensures each allow-list entry is a full origin URL (scheme://host[:port]).
 // A scheme-less entry would silently match nothing in the origin comparison at request time.
-func validateOriginURLs(name string, urls []string) error {
+// If schemes are given, the entry's scheme must be one of them (must match the handler's URL validator).
+func validateOriginURLs(name string, urls []string, schemes ...string) error {
 	for _, u := range urls {
 		parsed, err := url.Parse(u)
 		if err != nil || parsed.Scheme == "" || parsed.Host == "" {
 			return fmt.Errorf("invalid %s %q: must be a full origin URL (scheme://host[:port])", name, u)
+		}
+		if len(schemes) > 0 && !slices.Contains(schemes, parsed.Scheme) {
+			return fmt.Errorf("invalid %s %q: scheme must be one of %v", name, u, schemes)
 		}
 	}
 	return nil

@@ -1012,7 +1012,7 @@ string array
 </td>
 <td>
 <em>(Optional)</em>
-<p>AllowedTokenURIs restricts the token_uri values tenants may configure in serviceaccount.json. If empty, any URL is allowed.</p>
+<p>AllowedTokenURIs restricts the token_uri values tenants may configure in serviceaccount.json. Entries are https origins (https://host[:port]); only scheme, host and port are compared, any path or query is ignored. If empty, any https URL is allowed.</p>
 </td>
 </tr>
 <tr>
@@ -1024,7 +1024,7 @@ string array
 </td>
 <td>
 <em>(Optional)</em>
-<p>AllowedOrgClusterURLs restricts the orgClusterURL values tenants may configure in gdch-config. If empty, any URL is allowed.</p>
+<p>AllowedOrgClusterURLs restricts the orgClusterURL values tenants may configure in gdch-config. Entries are https origins (https://host[:port]); only scheme, host and port are compared, any path or query is ignored. If empty, any https URL is allowed.</p>
 </td>
 </tr>
 

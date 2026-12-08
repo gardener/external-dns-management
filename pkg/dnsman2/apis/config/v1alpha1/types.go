@@ -196,10 +196,10 @@ type OpenStackConfig struct {
 
 // GDCConfig is the configuration for the GDC (gdch-dns) provider.
 type GDCConfig struct {
-	// AllowedTokenURIs restricts the token_uri values tenants may configure in serviceaccount.json. If empty, any URL is allowed.
+	// AllowedTokenURIs restricts the token_uri values tenants may configure in serviceaccount.json. Entries are https origins (https://host[:port]); only scheme, host and port are compared, any path or query is ignored. If empty, any https URL is allowed.
 	// +optional
 	AllowedTokenURIs []string `json:"allowedTokenURIs,omitempty"`
-	// AllowedOrgClusterURLs restricts the orgClusterURL values tenants may configure in gdch-config. If empty, any URL is allowed.
+	// AllowedOrgClusterURLs restricts the orgClusterURL values tenants may configure in gdch-config. Entries are https origins (https://host[:port]); only scheme, host and port are compared, any path or query is ignored. If empty, any https URL is allowed.
 	// +optional
 	AllowedOrgClusterURLs []string `json:"allowedOrgClusterURLs,omitempty"`
 }

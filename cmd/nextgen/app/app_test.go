@@ -48,4 +48,17 @@ var _ = Describe("Options Validation", func() {
 			Entry("equivalent secondary classes (default variations)", "primary", []string{"gardendns", ""}, false, "duplicate secondary class found"),
 		)
 	})
+
+	Describe("#validateOriginURLs", func() {
+		It("should accept any scheme if none is required", func() {
+			Expect(validateOriginURLs("test", []string{"http://a.example.com", "https://b.example.com:8443"})).To(Succeed())
+		})
+		It("should reject entries without scheme or host", func() {
+			Expect(validateOriginURLs("test", []string{"a.example.com"})).To(MatchError(ContainSubstring("full origin URL")))
+		})
+		It("should reject entries with a non-allowed scheme", func() {
+			Expect(validateOriginURLs("test", []string{"https://a.example.com"}, "https")).To(Succeed())
+			Expect(validateOriginURLs("test", []string{"http://a.example.com"}, "https")).To(MatchError(ContainSubstring("scheme must be one of [https]")))
+		})
+	})
 })
