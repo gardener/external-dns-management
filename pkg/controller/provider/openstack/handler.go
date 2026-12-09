@@ -157,7 +157,7 @@ func (h *Handler) getZones(_ provider.ZoneCache) (provider.DNSHostedZones, error
 	h.config.RateLimiter.Accept()
 	if err := h.client.ForEachZone(h.ctx, zoneHandler); err != nil {
 		h.config.Logger.Errorf("listing DNS zones failed: %s", err)
-		return nil, sanitizeOpenStackError("listing DNS zones failed", err)
+		return nil, sanitizeOpenStackError("Designate", "listing DNS zones failed", err)
 	}
 
 	return hostedZones, nil
@@ -190,7 +190,7 @@ func (h *Handler) getZoneState(zone provider.DNSHostedZone, _ provider.ZoneCache
 	h.config.RateLimiter.Accept()
 	if err := h.client.ForEachRecordSet(h.ctx, zone.Id().ID, recordSetHandler); err != nil {
 		h.config.Logger.Errorf("listing record sets failed for zone %s: %s", zone.Id(), err)
-		return nil, sanitizeOpenStackError(fmt.Sprintf("listing record sets failed for zone %s", zone.Id()), err)
+		return nil, sanitizeOpenStackError("Designate", fmt.Sprintf("listing record sets failed for zone %s", zone.Id()), err)
 	}
 
 	return provider.NewDNSZoneState(dnssets), nil

@@ -152,7 +152,7 @@ func (h *handler) GetZones(ctx context.Context) ([]provider.DNSHostedZone, error
 	h.config.RateLimiter.Accept()
 	if err := h.client.ForEachZone(ctx, zoneHandler); err != nil {
 		log.Error(err, "listing DNS zones failed")
-		return nil, sanitizeOpenStackError("listing DNS zones failed", err)
+		return nil, sanitizeOpenStackError("Designate", "listing DNS zones failed", err)
 	}
 
 	return hostedZones, nil

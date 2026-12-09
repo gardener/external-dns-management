@@ -123,7 +123,7 @@ func createDesignateServiceClient(ctx context.Context, logger logger.LogContext,
 
 	if err = openstack.Authenticate(ctx, providerClient, *ao); err != nil {
 		logger.Errorf("authentication at Keystone at %s failed: %s", ao.IdentityEndpoint, err)
-		return nil, sanitizeOpenStackError("authentication at Keystone failed", err)
+		return nil, sanitizeOpenStackError("Keystone", "authentication at Keystone failed", err)
 	}
 
 	eo := gophercloud.EndpointOpts{
@@ -138,14 +138,15 @@ func createDesignateServiceClient(ctx context.Context, logger logger.LogContext,
 	return client, nil
 }
 
-// sanitizeOpenStackError wraps errors from the Keystone endpoint so that the raw upstream
-// response body is never surfaced in the tenant-readable DNSProvider status. The HTTP status
-// code is retained as it is harmless and useful for diagnostics; the full error (incl. body) is
-// kept only for operator-side logs by the caller.
-func sanitizeOpenStackError(msg string, err error) error {
-	var codeErr gophercloud.ErrUnexpectedResponseCode
-	if errors.As(err, &codeErr) {
-		return fmt.Errorf("%s: unexpected HTTP status %d from Keystone endpoint", msg, codeErr.Actual)
+// sanitizeOpenStackError wraps errors from OpenStack service endpoints (e.g. Keystone, Designate)
+// so that the raw upstream response body is never surfaced in the tenant-readable DNSProvider
+// status. The returned error consists of msg and, if err is an unexpected HTTP response, the
+// HTTP status code and the name of the endpoint (the status code is harmless and useful for
+// diagnostics). The original error (incl. body) is not part of the result and must be logged
+// by the caller for operators only.
+func sanitizeOpenStackError(endpoint, msg string, err error) error {
+	if codeErr, ok := errors.AsType[gophercloud.ErrUnexpectedResponseCode](err); ok {
+		return fmt.Errorf("%s: unexpected HTTP status %d from %s endpoint", msg, codeErr.Actual, endpoint)
 	}
 	return fmt.Errorf("%s", msg)
 }
