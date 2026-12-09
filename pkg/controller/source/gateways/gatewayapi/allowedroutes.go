@@ -6,6 +6,7 @@ package gatewayapi
 
 import (
 	"github.com/gardener/controller-manager-library/pkg/controllermanager/controller"
+	"github.com/gardener/controller-manager-library/pkg/logger"
 	"github.com/gardener/controller-manager-library/pkg/resources"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -47,7 +48,7 @@ func (l *cachedNamespaceLister) NamespaceLabels(name string) (labels.Set, error)
 // from routeNamespace to attach, per Gateway API allowedRoutes semantics. A
 // route is admitted if at least one listener admits it. The default (unset
 // allowedRoutes) is "Same", i.e. only the gateway's own namespace.
-func gatewayAdmitsNamespace(nsLister namespaceLister, gatewayNamespace, routeNamespace string, allowedRoutes []*gatewayapisv1.AllowedRoutes) (bool, error) {
+func gatewayAdmitsNamespace(log logger.LogContext, nsLister namespaceLister, gatewayNamespace, routeNamespace string, allowedRoutes []*gatewayapisv1.AllowedRoutes) (bool, error) {
 	// shortcut: default/All/Selector listeners all admit same-namespace routes; only an
 	// all-Selector gateway whose selectors exclude its own namespace is mishandled here.
 	// Upgrade to the full listener loop if that config must be honored.
@@ -68,7 +69,10 @@ func gatewayAdmitsNamespace(nsLister namespaceLister, gatewayNamespace, routeNam
 			}
 			selector, err := metav1.LabelSelectorAsSelector(ar.Namespaces.Selector)
 			if err != nil {
-				return false, err
+				// the CRD does not validate selector operators; an invalid one admits nothing
+				// instead of aborting the reconcile, which would block cleanup
+				log.Warnf("ignoring listener with invalid allowedRoutes namespace selector: %s", err)
+				continue
 			}
 			nsLabels, err := nsLister.NamespaceLabels(routeNamespace)
 			if err != nil {

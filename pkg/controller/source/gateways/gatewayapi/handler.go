@@ -64,9 +64,9 @@ func (s *gatewaySource) Setup() error {
 	return nil
 }
 
-func (s *gatewaySource) GetDNSInfo(_ logger.LogContext, obj resources.ObjectData, current *source.DNSCurrentState) (*source.DNSInfo, error) {
+func (s *gatewaySource) GetDNSInfo(log logger.LogContext, obj resources.ObjectData, current *source.DNSCurrentState) (*source.DNSInfo, error) {
 	info := &source.DNSInfo{}
-	hosts, err := s.extractServerHosts(obj)
+	hosts, err := s.extractServerHosts(log, obj)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +92,7 @@ func (s *gatewaySource) GetDNSInfo(_ logger.LogContext, obj resources.ObjectData
 	return info, nil
 }
 
-func (s *gatewaySource) extractServerHosts(obj resources.ObjectData) ([]string, error) {
+func (s *gatewaySource) extractServerHosts(log logger.LogContext, obj resources.ObjectData) ([]string, error) {
 	var hosts []string
 	switch data := obj.(type) {
 	case *gatewayapisv1.Gateway:
@@ -132,7 +132,7 @@ func (s *gatewaySource) extractServerHosts(obj resources.ObjectData) ([]string, 
 	gatewayNamespace := obj.GetNamespace()
 
 	for _, route := range routes {
-		admitted, err := gatewayAdmitsNamespace(s.nsLister, gatewayNamespace, route.GetNamespace(), allowedRoutes)
+		admitted, err := gatewayAdmitsNamespace(log, s.nsLister, gatewayNamespace, route.GetNamespace(), allowedRoutes)
 		if err != nil {
 			return nil, err
 		}

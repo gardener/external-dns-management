@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	gatewayapisv1 "sigs.k8s.io/gateway-api/apis/v1"
 	gatewayapisv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 
@@ -255,7 +256,10 @@ func gatewayAdmitsNamespace(ctx context.Context, c client.Client, gatewayObj cli
 		case gatewayapisv1.NamespacesFromSelector:
 			selector, err := metav1.LabelSelectorAsSelector(listener.AllowedRoutes.Namespaces.Selector)
 			if err != nil {
-				return false, err
+				// the CRD does not validate selector operators; an invalid one admits nothing
+				// instead of aborting the reconcile, which would block cleanup
+				logf.FromContext(ctx).Info("ignoring listener with invalid allowedRoutes namespace selector", "gateway", client.ObjectKeyFromObject(gatewayObj), "listener", listener.Name, "error", err.Error())
+				continue
 			}
 			if nsLabels == nil {
 				ns := &corev1.Namespace{}

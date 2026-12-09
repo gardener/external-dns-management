@@ -365,6 +365,37 @@ var _ = Describe("Kubernetes Networking Gateway Handler", func() {
 				},
 			},
 		}, []*gatewayapisv1.HTTPRoute{ghostRoute}, makeDNSInfo([]string{"b.example.com"}, nil)),
+		Entry("listener with invalid Selector is skipped instead of aborting, so other listeners still apply", &gatewayapisv1.Gateway{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace:   "test",
+				Name:        "g1",
+				Annotations: map[string]string{dnssource.DNS_ANNOTATION: "*"},
+			},
+			Spec: gatewayapisv1.GatewaySpec{
+				Listeners: []gatewayapisv1.Listener{
+					{
+						Hostname: ptr.To(gatewayapisv1.Hostname("b.example.com")),
+						AllowedRoutes: &gatewayapisv1.AllowedRoutes{
+							Namespaces: &gatewayapisv1.RouteNamespaces{
+								From: ptr.To(gatewayapisv1.NamespacesFromSelector),
+								Selector: &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
+									{Key: "team", Operator: "Bogus"},
+								}},
+							},
+						},
+					},
+					{
+						Hostname: ptr.To(gatewayapisv1.Hostname("c.example.com")),
+						AllowedRoutes: &gatewayapisv1.AllowedRoutes{
+							Namespaces: &gatewayapisv1.RouteNamespaces{
+								From:     ptr.To(gatewayapisv1.NamespacesFromSelector),
+								Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"team": "trusted"}},
+							},
+						},
+					},
+				},
+			},
+		}, []*gatewayapisv1.HTTPRoute{foreignRoute}, makeDNSInfo([]string{"b.example.com", "c.example.com", "evil.example.com"}, nil)),
 	)
 })
 

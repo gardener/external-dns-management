@@ -677,6 +677,48 @@ var _ = Describe("Common", func() {
 			Expect(routes).To(HaveLen(1)) // only the same-namespace test-route-v1-gateway-0
 			Expect(routes[0].Name).To(Equal("test-route-v1-gateway-0"))
 		})
+
+		It("should skip a listener with an invalid Selector instead of aborting, so cleanup can proceed", func() {
+			Expect(fakeClient.Create(context.Background(), &v1.Namespace{
+				ObjectMeta: metav1.ObjectMeta{Name: "tenant", Labels: map[string]string{"team": "trusted"}},
+			})).To(Succeed())
+			foreignRoute := &gatewayapisv1.HTTPRoute{
+				ObjectMeta: metav1.ObjectMeta{Name: "foreign-route", Namespace: "tenant"},
+				Spec: gatewayapisv1.HTTPRouteSpec{
+					CommonRouteSpec: gatewayapisv1.CommonRouteSpec{
+						ParentRefs: []gatewayapisv1.ParentReference{
+							{Name: "gateway-0", Namespace: ptr.To(gatewayapisv1.Namespace("default"))},
+						},
+					},
+				},
+			}
+			Expect(fakeClient.Create(context.Background(), foreignRoute)).To(Succeed())
+
+			gateway := &gatewayapisv1.Gateway{
+				ObjectMeta: metav1.ObjectMeta{Name: "gateway-0", Namespace: "default"},
+				Spec: gatewayapisv1.GatewaySpec{
+					Listeners: []gatewayapisv1.Listener{
+						{AllowedRoutes: &gatewayapisv1.AllowedRoutes{
+							Namespaces: &gatewayapisv1.RouteNamespaces{
+								From: ptr.To(gatewayapisv1.NamespacesFromSelector),
+								Selector: &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
+									{Key: "team", Operator: "Bogus"},
+								}},
+							},
+						}},
+						{AllowedRoutes: &gatewayapisv1.AllowedRoutes{
+							Namespaces: &gatewayapisv1.RouteNamespaces{
+								From:     ptr.To(gatewayapisv1.NamespacesFromSelector),
+								Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"team": "trusted"}},
+							},
+						}},
+					},
+				},
+			}
+			routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(routes).To(HaveLen(2)) // foreign-route admitted by the valid listener + test-route-v1-gateway-0
+		})
 	})
 
 	Describe("#listHTTPRoutesFor", func() {
