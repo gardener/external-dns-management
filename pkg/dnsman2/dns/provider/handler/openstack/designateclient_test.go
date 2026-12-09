@@ -21,7 +21,7 @@ var _ = Describe("sanitizeOpenStackError", func() {
 			Actual: 418,
 			Body:   []byte(`{"secret":"metadata-oracle-leak"}`),
 		}
-		sanitized := sanitizeOpenStackError("authentication at Keystone failed", raw)
+		sanitized := sanitizeOpenStackError("Keystone", "authentication at Keystone failed", raw)
 
 		Expect(sanitized.Error()).To(ContainSubstring("418"))
 		Expect(sanitized.Error()).NotTo(ContainSubstring("metadata-oracle-leak"))
@@ -29,7 +29,7 @@ var _ = Describe("sanitizeOpenStackError", func() {
 	})
 
 	It("drops arbitrary error text entirely", func() {
-		sanitized := sanitizeOpenStackError("authentication at Keystone failed", errors.New("dial tcp 10.0.0.5:443: connect: connection refused"))
+		sanitized := sanitizeOpenStackError("Keystone", "authentication at Keystone failed", errors.New("dial tcp 10.0.0.5:443: connect: connection refused"))
 
 		Expect(sanitized.Error()).To(Equal("authentication at Keystone failed"))
 		Expect(sanitized.Error()).NotTo(ContainSubstring("10.0.0.5"))
@@ -37,7 +37,7 @@ var _ = Describe("sanitizeOpenStackError", func() {
 
 	It("unwraps a wrapped unexpected-response-code error", func() {
 		raw := gophercloud.ErrUnexpectedResponseCode{Actual: 500, Body: []byte("leak")}
-		sanitized := sanitizeOpenStackError("authentication at Keystone failed", fmt.Errorf("wrapped: %w", raw))
+		sanitized := sanitizeOpenStackError("Keystone", "authentication at Keystone failed", fmt.Errorf("wrapped: %w", raw))
 
 		Expect(sanitized.Error()).To(ContainSubstring("500"))
 		Expect(sanitized.Error()).NotTo(ContainSubstring("leak"))
