@@ -16,8 +16,8 @@ import (
 	"github.com/gardener/external-dns-management/pkg/dnsman2/dns/utils"
 )
 
-var _ = Describe("region defaulting for workload identity", func() {
-	It("should use the GovCloud region for a role in the aws-us-gov partition", func() {
+var _ = DescribeTable("region defaulting for workload identity",
+	func(partition, expectedRegion string) {
 		GinkgoT().Setenv("AWS_REGION", "")
 		cfg := &provider.DNSHandlerConfig{
 			Log: logr.Discard(),
@@ -29,54 +29,15 @@ var _ = Describe("region defaulting for workload identity", func() {
 		}
 		cfg.Properties[securityv1alpha1constants.DataKeyConfig] = "apiVersion: aws.provider.extensions.gardener.cloud/v1alpha1\n" +
 			"kind: WorkloadIdentityConfig\n" +
-			"roleARN: arn:aws-us-gov:iam::123456789012:role/dns\n"
+			"roleARN: arn:" + partition + ":iam::123456789012:role/dns\n"
 
 		h, err := NewHandler(cfg)
 		Expect(err).NotTo(HaveOccurred())
 		client, ok := h.(*handler).r53.(*route53.Client)
 		Expect(ok).To(BeTrue())
-		Expect(client.Options().Region).To(Equal("us-gov-west-1"))
-	})
-
-	It("should use the China region for a role in the aws-cn partition", func() {
-		GinkgoT().Setenv("AWS_REGION", "")
-		cfg := &provider.DNSHandlerConfig{
-			Log: logr.Discard(),
-			Properties: utils.Properties{
-				securityv1alpha1constants.LabelWorkloadIdentityProvider: "aws",
-				securityv1alpha1constants.DataKeyToken:                  "token",
-			},
-			Config: &runtime.RawExtension{Raw: []byte(`{}`)},
-		}
-		cfg.Properties[securityv1alpha1constants.DataKeyConfig] = "apiVersion: aws.provider.extensions.gardener.cloud/v1alpha1\n" +
-			"kind: WorkloadIdentityConfig\n" +
-			"roleARN: arn:aws-cn:iam::123456789012:role/dns\n"
-
-		h, err := NewHandler(cfg)
-		Expect(err).NotTo(HaveOccurred())
-		client, ok := h.(*handler).r53.(*route53.Client)
-		Expect(ok).To(BeTrue())
-		Expect(client.Options().Region).To(Equal("cn-north-1"))
-	})
-
-	It("should use the European Sovereign Cloud region for a role in the aws-eusc partition", func() {
-		GinkgoT().Setenv("AWS_REGION", "")
-		cfg := &provider.DNSHandlerConfig{
-			Log: logr.Discard(),
-			Properties: utils.Properties{
-				securityv1alpha1constants.LabelWorkloadIdentityProvider: "aws",
-				securityv1alpha1constants.DataKeyToken:                  "token",
-			},
-			Config: &runtime.RawExtension{Raw: []byte(`{}`)},
-		}
-		cfg.Properties[securityv1alpha1constants.DataKeyConfig] = "apiVersion: aws.provider.extensions.gardener.cloud/v1alpha1\n" +
-			"kind: WorkloadIdentityConfig\n" +
-			"roleARN: arn:aws-eusc:iam::123456789012:role/dns\n"
-
-		h, err := NewHandler(cfg)
-		Expect(err).NotTo(HaveOccurred())
-		client, ok := h.(*handler).r53.(*route53.Client)
-		Expect(ok).To(BeTrue())
-		Expect(client.Options().Region).To(Equal("eusc-de-east-1"))
-	})
-})
+		Expect(client.Options().Region).To(Equal(expectedRegion))
+	},
+	Entry("should use the GovCloud region for a role in the aws-us-gov partition", "aws-us-gov", "us-gov-west-1"),
+	Entry("should use the China region for a role in the aws-cn partition", "aws-cn", "cn-north-1"),
+	Entry("should use the European Sovereign Cloud region for a role in the aws-eusc partition", "aws-eusc", "eusc-de-east-1"),
+)
