@@ -160,6 +160,9 @@ type DNSProviderControllerConfig struct {
 	// OpenStackConfig is the configuration for the OpenStack Designate provider.
 	// +optional
 	OpenStackConfig *OpenStackConfig `json:"openStackConfig,omitempty"`
+	// GDCConfig is the configuration for the GDC (gdch-dns) provider.
+	// +optional
+	GDCConfig *GDCConfig `json:"gdcConfig,omitempty"`
 }
 
 // GCPConfig is the configuration for the GCP Cloud DNS provider.
@@ -189,6 +192,16 @@ type OpenStackConfig struct {
 	// AllowedAuthURLs restricts the auth URLs tenants may configure. If empty, any URL is allowed.
 	// +optional
 	AllowedAuthURLs []string `json:"allowedAuthURLs,omitempty"`
+}
+
+// GDCConfig is the configuration for the GDC (gdch-dns) provider.
+type GDCConfig struct {
+	// AllowedTokenURIs restricts the token_uri values tenants may configure in serviceaccount.json. Entries are https origins (https://host[:port]); only scheme, host and port are compared, any path or query is ignored. If empty, any https URL is allowed.
+	// +optional
+	AllowedTokenURIs []string `json:"allowedTokenURIs,omitempty"`
+	// AllowedOrgClusterURLs restricts the orgClusterURL values tenants may configure in gdch-config. Entries are https origins (https://host[:port]); only scheme, host and port are compared, any path or query is ignored. If empty, any https URL is allowed.
+	// +optional
+	AllowedOrgClusterURLs []string `json:"allowedOrgClusterURLs,omitempty"`
 }
 
 // DNSEntryControllerConfig is the configuration for the DNSEntry controller.
