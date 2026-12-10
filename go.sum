@@ -292,8 +292,8 @@ github.com/fxamacker/cbor/v2 v2.10.0 h1:HVF3T5vYwLqO81ebPirWEPNv2SMrUMD3HLnKgEr6
 github.com/fxamacker/cbor/v2 v2.10.0/go.mod h1:uSwlToFuT9BZAKRxxVm3qQC8DR4tlWl7D6pf20iRYH4=
 github.com/gardener/cert-management v0.23.0 h1:kD88XcPn6C4zLc8EYtrHyb+/45Iyaozhb+HEM44MKz0=
 github.com/gardener/cert-management v0.23.0/go.mod h1:Mehn8XY+iAkm8XOBbNGHmbMft8fP9ZEJFWzWSonPkfc=
-github.com/gardener/controller-manager-library v0.2.1-0.20261207085051-551a1e9d75eb h1:SUzJOn/WIf+UD4VzYe6NPUzvnKK60q2Aqja2i0qEbUU=
-github.com/gardener/controller-manager-library v0.2.1-0.20261207085051-551a1e9d75eb/go.mod h1:Yheb0elFNGsvhKLQT9sfFbZs6nqY/PkXMFxuVGPf6FY=
+github.com/gardener/controller-manager-library v0.2.1-0.20261210083820-8b3833ec1cc9 h1:UYENN7DHJPTBnf+WLIsXxBNjYXbwy/QcMx07jPXlalA=
+github.com/gardener/controller-manager-library v0.2.1-0.20261210083820-8b3833ec1cc9/go.mod h1:Yheb0elFNGsvhKLQT9sfFbZs6nqY/PkXMFxuVGPf6FY=
 github.com/gardener/etcd-druid/api v0.39.2 h1:zP4WQdrhh09YGjamoBqss8gmjyT6c1BGwN2wXCvkKJY=
 github.com/gardener/etcd-druid/api v0.39.2/go.mod h1:HsqEM/h4XuxPC4cFDm20V9TPAUqv0tjtnzds/nZ5p7Y=
 github.com/gardener/gardener v1.156.0 h1:n8DNiWcah537yewZWk/3sgEE2Ifg4niLmlEzswJAlCI=
