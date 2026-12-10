@@ -82,16 +82,49 @@ func GetDNSSpecInput[T client.Object](ctx context.Context, r *common.SourceRecon
 func ExtractGatewayKeys(gvk schema.GroupVersionKind, route *gatewayapisv1.HTTPRoute) []client.ObjectKey {
 	var keys []client.ObjectKey
 	for _, ref := range route.Spec.ParentRefs {
-		if (ref.Group == nil || string(*ref.Group) == gvk.Group) &&
-			(ref.Kind == nil || string(*ref.Kind) == gvk.Kind) {
-			namespace := route.Namespace
-			if ref.Namespace != nil {
-				namespace = string(*ref.Namespace)
-			}
-			keys = append(keys, client.ObjectKey{Namespace: namespace, Name: string(ref.Name)})
+		if key, ok := parentRefGatewayKey(gvk, route.Namespace, ref); ok {
+			keys = append(keys, key)
 		}
 	}
 	return keys
+}
+
+func parentRefGatewayKey(gvk schema.GroupVersionKind, routeNamespace string, ref gatewayapisv1.ParentReference) (client.ObjectKey, bool) {
+	if (ref.Group != nil && string(*ref.Group) != gvk.Group) || (ref.Kind != nil && string(*ref.Kind) != gvk.Kind) {
+		return client.ObjectKey{}, false
+	}
+	namespace := routeNamespace
+	if ref.Namespace != nil {
+		namespace = string(*ref.Namespace)
+	}
+	return client.ObjectKey{Namespace: namespace, Name: string(ref.Name)}, true
+}
+
+// referencedListeners returns the gateway listeners the route's parentRefs to gatewayKey
+// attach to: a parentRef with sectionName and/or port only targets the matching listeners,
+// otherwise all of them. ok is false if the route does not attach to the gateway at all.
+func referencedListeners(gvk schema.GroupVersionKind, route *gatewayapisv1.HTTPRoute, gatewayKey client.ObjectKey, all []gatewayapisv1.Listener) ([]gatewayapisv1.Listener, bool) {
+	selected := make([]bool, len(all))
+	for _, ref := range route.Spec.ParentRefs {
+		if key, ok := parentRefGatewayKey(gvk, route.Namespace, ref); !ok || key != gatewayKey {
+			continue
+		}
+		if ref.SectionName == nil && ref.Port == nil {
+			return all, true
+		}
+		for i, l := range all {
+			if (ref.SectionName == nil || l.Name == *ref.SectionName) && (ref.Port == nil || l.Port == *ref.Port) {
+				selected[i] = true
+			}
+		}
+	}
+	var listeners []gatewayapisv1.Listener
+	for i, l := range all {
+		if selected[i] {
+			listeners = append(listeners, l)
+		}
+	}
+	return listeners, len(listeners) > 0
 }
 
 // DetermineAPIVersion determines the Gateway API version supported by the API server.
@@ -210,49 +243,65 @@ func listHTTPRoutes(ctx context.Context, c client.Client, gatewayObj client.Obje
 		return nil, err
 	}
 
+	allListeners, err := getListeners(gatewayObj)
+	if err != nil {
+		return nil, err
+	}
+	gatewayKey := client.ObjectKeyFromObject(gatewayObj)
 	var gatewayRoutes []gatewayapisv1.HTTPRoute
 	for _, route := range routes {
-		gatewayKeys := ExtractGatewayKeys(*gvk, &route)
-		// multiple parentRefs may resolve to the same gateway key; check admission once per route
-		if slices.Contains(gatewayKeys, client.ObjectKeyFromObject(gatewayObj)) {
-			admitted, err := gatewayAdmitsNamespace(ctx, c, gatewayObj, route.Namespace)
-			if err != nil {
-				return nil, err
-			}
-			if admitted {
-				gatewayRoutes = append(gatewayRoutes, route)
-			}
+		// multiple parentRefs may resolve to the same gateway; check admission once per route
+		listeners, ok := referencedListeners(*gvk, &route, gatewayKey, allListeners)
+		if !ok {
+			continue
 		}
+		attached, err := attachedListeners(ctx, c, gatewayObj, listeners, route.Namespace)
+		if err != nil {
+			return nil, err
+		}
+		if len(attached) == 0 {
+			continue
+		}
+		if len(route.Spec.Hostnames) > 0 {
+			hostnames := attachedHostnames(route.Spec.Hostnames, attached)
+			if len(hostnames) == 0 {
+				continue // no hostname intersects the listeners: the route is not accepted
+			}
+			route.Spec.Hostnames = hostnames
+		}
+		gatewayRoutes = append(gatewayRoutes, route)
 	}
 	return gatewayRoutes, nil
 }
 
-// gatewayAdmitsNamespace reports whether the gateway's listeners permit routes from
-// routeNamespace to attach, per Gateway API allowedRoutes semantics. A route is
-// admitted if at least one listener admits it. The default (unset allowedRoutes) is
-// "Same", i.e. only the gateway's own namespace. Without this check, a tenant could
-// attach a cross-namespace HTTPRoute to a foreign gateway and inject DNS names into
-// its zone.
-func gatewayAdmitsNamespace(ctx context.Context, c client.Client, gatewayObj client.Object, routeNamespace string) (bool, error) {
-	// shortcut: default/All/Selector listeners all admit same-namespace routes; only an
-	// all-Selector gateway whose selectors exclude its own namespace is mishandled here.
-	// Upgrade to the full listener loop if that config must be honored.
-	if routeNamespace == gatewayObj.GetNamespace() {
-		return true, nil
-	}
-	listeners, err := getListeners(gatewayObj)
-	if err != nil {
-		return false, err
-	}
-	var nsLabels labels.Set // lazily fetched, only for the Selector case
+// attachedListeners returns the subset of the given (referenced) listeners that accept the
+// HTTPRoute from routeNamespace per Gateway API allowedRoutes semantics (kinds and namespaces).
+// The namespace default (unset allowedRoutes) is "Same", i.e. only the gateway's own namespace.
+// Without this check, a tenant could attach a cross-namespace HTTPRoute to a foreign gateway
+// and inject DNS names into its zone.
+func attachedListeners(ctx context.Context, c client.Client, gatewayObj client.Object, listeners []gatewayapisv1.Listener, routeNamespace string) ([]gatewayapisv1.Listener, error) {
+	var (
+		attached []gatewayapisv1.Listener
+		nsLabels labels.Set // lazily fetched, only for the Selector case
+	)
 	for _, listener := range listeners {
+		if !listenerAllowsHTTPRoute(listener) {
+			continue
+		}
+		// shortcut: default/All/Selector listeners all admit same-namespace routes; only a
+		// Selector listener whose selector excludes its own namespace is mishandled here.
+		// Upgrade to evaluating the selector if that config must be honored.
+		if routeNamespace == gatewayObj.GetNamespace() {
+			attached = append(attached, listener)
+			continue
+		}
 		from := gatewayapisv1.NamespacesFromSame
 		if ar := listener.AllowedRoutes; ar != nil && ar.Namespaces != nil && ar.Namespaces.From != nil {
 			from = *ar.Namespaces.From
 		}
 		switch from {
 		case gatewayapisv1.NamespacesFromAll:
-			return true, nil
+			attached = append(attached, listener)
 		case gatewayapisv1.NamespacesFromSelector:
 			selector, err := metav1.LabelSelectorAsSelector(listener.AllowedRoutes.Namespaces.Selector)
 			if err != nil {
@@ -265,7 +314,7 @@ func gatewayAdmitsNamespace(ctx context.Context, c client.Client, gatewayObj cli
 				ns := &corev1.Namespace{}
 				if err := c.Get(ctx, client.ObjectKey{Name: routeNamespace}, ns); err != nil {
 					if !apierrors.IsNotFound(err) {
-						return false, err
+						return nil, err
 					}
 					nsLabels = labels.Set{} // deleted namespace matches no selector; don't abort (would block cleanup)
 				} else {
@@ -273,11 +322,51 @@ func gatewayAdmitsNamespace(ctx context.Context, c client.Client, gatewayObj cli
 				}
 			}
 			if selector.Matches(nsLabels) {
-				return true, nil
+				attached = append(attached, listener)
 			}
 		}
 	}
-	return false, nil
+	return attached, nil
+}
+
+// listenerAllowsHTTPRoute reports whether the listener's allowedRoutes.kinds permit HTTPRoutes.
+func listenerAllowsHTTPRoute(listener gatewayapisv1.Listener) bool {
+	if listener.AllowedRoutes == nil || len(listener.AllowedRoutes.Kinds) == 0 {
+		// the default kinds follow the protocol; only TLS/TCP/UDP listeners cannot carry HTTPRoutes
+		switch listener.Protocol {
+		case gatewayapisv1.TLSProtocolType, gatewayapisv1.TCPProtocolType, gatewayapisv1.UDPProtocolType:
+			return false
+		}
+		return true
+	}
+	for _, kind := range listener.AllowedRoutes.Kinds {
+		if (kind.Group == nil || *kind.Group == gatewayapisv1.GroupName) && kind.Kind == "HTTPRoute" {
+			return true
+		}
+	}
+	return false
+}
+
+// attachedHostnames returns the route hostnames within the hostname of at least one attached
+// listener. A hostname broader than the listener's (e.g. route "*.example.com" on listener
+// "foo.example.com") is dropped, as its intersection is the listener hostname, which is
+// published anyway.
+func attachedHostnames(hostnames []gatewayapisv1.Hostname, listeners []gatewayapisv1.Listener) []gatewayapisv1.Hostname {
+	var result []gatewayapisv1.Hostname
+	for _, h := range hostnames {
+		if slices.ContainsFunc(listeners, func(l gatewayapisv1.Listener) bool {
+			return l.Hostname == nil || hostnameWithin(string(h), string(*l.Hostname))
+		}) {
+			result = append(result, h)
+		}
+	}
+	return result
+}
+
+// hostnameWithin reports whether host (possibly a wildcard) is covered by the listener hostname.
+// A listener wildcard "*.example.com" covers any subdomain depth, but not "example.com".
+func hostnameWithin(host, listenerHost string) bool {
+	return host == listenerHost || (strings.HasPrefix(listenerHost, "*.") && strings.HasSuffix(host, listenerHost[1:]))
 }
 
 func listHTTPRoutesFor(ctx context.Context, c client.Client, gatewayObj client.Object) ([]gatewayapisv1.HTTPRoute, *schema.GroupVersionKind, error) {

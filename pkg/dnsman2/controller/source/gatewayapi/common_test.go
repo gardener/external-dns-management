@@ -344,8 +344,9 @@ var _ = Describe("Common", func() {
 				Spec: gatewayapisv1.HTTPRouteSpec{
 					Hostnames: []gatewayapisv1.Hostname{
 						"foo.wikipedia.org",
-						"baz.bar.example.com",
-						"gardener.cloud",
+						"baz.bar.example.com", // not within any listener hostname
+						"gardener.cloud",      // not within any listener hostname
+						"a.b.baz.example.com",
 					},
 					CommonRouteSpec: gatewayapisv1.CommonRouteSpec{
 						ParentRefs: []gatewayapisv1.ParentReference{
@@ -428,7 +429,7 @@ var _ = Describe("Common", func() {
 			}
 			hosts, err := extractHosts(context.Background(), fakeClient, gateway)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(hosts).To(Equal([]string{"*.wikipedia.org", "*.baz.example.com", "baz.bar.example.com", "gardener.cloud"}))
+			Expect(hosts).To(Equal([]string{"*.wikipedia.org", "*.baz.example.com", "a.b.baz.example.com"}))
 		})
 	})
 
@@ -519,6 +520,7 @@ var _ = Describe("Common", func() {
 					Name:      "gateway-1",
 					Namespace: "default",
 				},
+				Spec: gatewayapisv1beta1.GatewaySpec{Listeners: []gatewayapisv1beta1.Listener{{Name: "http"}}},
 			}
 			routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
 			Expect(err).ToNot(HaveOccurred())
@@ -532,6 +534,7 @@ var _ = Describe("Common", func() {
 					Name:      "gateway-0",
 					Namespace: "default",
 				},
+				Spec: gatewayapisv1.GatewaySpec{Listeners: []gatewayapisv1.Listener{{Name: "http"}}},
 			}
 			routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
 			Expect(err).ToNot(HaveOccurred())
@@ -566,6 +569,7 @@ var _ = Describe("Common", func() {
 
 			gateway := &gatewayapisv1.Gateway{
 				ObjectMeta: metav1.ObjectMeta{Name: "gateway-0", Namespace: "default"},
+				Spec:       gatewayapisv1.GatewaySpec{Listeners: []gatewayapisv1.Listener{{Name: "http"}}},
 			}
 			routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
 			Expect(err).ToNot(HaveOccurred())
@@ -719,6 +723,136 @@ var _ = Describe("Common", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(routes).To(HaveLen(2)) // foreign-route admitted by the valid listener + test-route-v1-gateway-0
 		})
+
+		DescribeTable("should honor listener allowedRoutes kinds and hostnames",
+			func(routeNamespace string, hostnames []gatewayapisv1.Hostname, listeners []gatewayapisv1.Listener, expectedHostnames []gatewayapisv1.Hostname) {
+				route := &gatewayapisv1.HTTPRoute{
+					ObjectMeta: metav1.ObjectMeta{Name: "kind-route", Namespace: routeNamespace},
+					Spec: gatewayapisv1.HTTPRouteSpec{
+						CommonRouteSpec: gatewayapisv1.CommonRouteSpec{ParentRefs: []gatewayapisv1.ParentReference{
+							{Name: "gateway-2", Namespace: ptr.To(gatewayapisv1.Namespace("default"))},
+						}},
+						Hostnames: hostnames,
+					},
+				}
+				Expect(fakeClient.Create(context.Background(), route)).To(Succeed())
+
+				gateway := &gatewayapisv1.Gateway{
+					ObjectMeta: metav1.ObjectMeta{Name: "gateway-2", Namespace: "default"},
+					Spec:       gatewayapisv1.GatewaySpec{Listeners: listeners},
+				}
+				routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
+				Expect(err).ToNot(HaveOccurred())
+				if expectedHostnames == nil {
+					Expect(routes).To(BeEmpty())
+				} else {
+					Expect(routes).To(HaveLen(1))
+					Expect(routes[0].Spec.Hostnames).To(ConsistOf(expectedHostnames))
+				}
+			},
+			Entry("drops a route on a listener whose kinds exclude HTTPRoute", "default",
+				[]gatewayapisv1.Hostname{"a.example.com"},
+				[]gatewayapisv1.Listener{{Name: "grpc", AllowedRoutes: &gatewayapisv1.AllowedRoutes{Kinds: []gatewayapisv1.RouteGroupKind{{Kind: "GRPCRoute"}}}}},
+				nil),
+			Entry("admits a route on a listener whose kinds include HTTPRoute", "default",
+				[]gatewayapisv1.Hostname{"a.example.com"},
+				[]gatewayapisv1.Listener{{Name: "http", AllowedRoutes: &gatewayapisv1.AllowedRoutes{Kinds: []gatewayapisv1.RouteGroupKind{
+					{Kind: "GRPCRoute"}, {Group: ptr.To(gatewayapisv1.Group(gatewayapisv1.GroupName)), Kind: "HTTPRoute"},
+				}}}},
+				[]gatewayapisv1.Hostname{"a.example.com"}),
+			Entry("drops a route on a TLS listener with default kinds", "default",
+				[]gatewayapisv1.Hostname{"a.example.com"},
+				[]gatewayapisv1.Listener{{Name: "tls", Protocol: gatewayapisv1.TLSProtocolType}},
+				nil),
+			Entry("drops a foreign route admitted only by a namespace-open listener whose kinds exclude HTTPRoute", "attacker",
+				[]gatewayapisv1.Hostname{"a.example.com"},
+				[]gatewayapisv1.Listener{
+					{Name: "internal"},
+					{Name: "grpc", AllowedRoutes: &gatewayapisv1.AllowedRoutes{
+						Namespaces: &gatewayapisv1.RouteNamespaces{From: ptr.To(gatewayapisv1.NamespacesFromAll)},
+						Kinds:      []gatewayapisv1.RouteGroupKind{{Kind: "GRPCRoute"}},
+					}},
+				},
+				nil),
+			Entry("keeps only route hostnames within a listener hostname, including wildcards and deeper subdomains", "default",
+				[]gatewayapisv1.Hostname{"a.example.com", "a.b.example.com", "*.sub.example.com", "example.com", "*.com", "a.example.org"},
+				[]gatewayapisv1.Listener{{Name: "http", Hostname: ptr.To(gatewayapisv1.Hostname("*.example.com"))}},
+				[]gatewayapisv1.Hostname{"a.example.com", "a.b.example.com", "*.sub.example.com"}),
+			Entry("keeps all route hostnames on a listener without hostname", "default",
+				[]gatewayapisv1.Hostname{"a.example.com", "a.example.org"},
+				[]gatewayapisv1.Listener{{Name: "http"}},
+				[]gatewayapisv1.Hostname{"a.example.com", "a.example.org"}),
+			Entry("drops a route none of whose hostnames is within a listener hostname", "default",
+				[]gatewayapisv1.Hostname{"a.example.org"},
+				[]gatewayapisv1.Listener{{Name: "http", Hostname: ptr.To(gatewayapisv1.Hostname("*.example.com"))}},
+				nil),
+			Entry("keeps a route without hostnames (it inherits the listener hostname)", "default",
+				nil,
+				[]gatewayapisv1.Listener{{Name: "http", Hostname: ptr.To(gatewayapisv1.Hostname("*.example.com"))}},
+				[]gatewayapisv1.Hostname{}),
+			Entry("restricts a foreign route's hostnames to the listener that admits it", "attacker",
+				[]gatewayapisv1.Hostname{"evil.internal.example.com", "app.apps.example.com"},
+				[]gatewayapisv1.Listener{
+					{Name: "internal", Hostname: ptr.To(gatewayapisv1.Hostname("*.internal.example.com"))},
+					{Name: "shared", Hostname: ptr.To(gatewayapisv1.Hostname("*.apps.example.com")), AllowedRoutes: &gatewayapisv1.AllowedRoutes{
+						Namespaces: &gatewayapisv1.RouteNamespaces{From: ptr.To(gatewayapisv1.NamespacesFromAll)},
+					}},
+				},
+				[]gatewayapisv1.Hostname{"app.apps.example.com"}),
+		)
+
+		DescribeTable("should only consider the listeners targeted by parentRef sectionName/port",
+			func(routeNamespace string, parentRefs []gatewayapisv1.ParentReference, expectAdmitted bool) {
+				route := &gatewayapisv1.HTTPRoute{
+					ObjectMeta: metav1.ObjectMeta{Name: "section-route", Namespace: routeNamespace},
+					Spec: gatewayapisv1.HTTPRouteSpec{
+						CommonRouteSpec: gatewayapisv1.CommonRouteSpec{ParentRefs: parentRefs},
+					},
+				}
+				Expect(fakeClient.Create(context.Background(), route)).To(Succeed())
+
+				// "internal" only admits same-namespace routes, "shared" admits all namespaces
+				gateway := &gatewayapisv1.Gateway{
+					ObjectMeta: metav1.ObjectMeta{Name: "gateway-0", Namespace: "default"},
+					Spec: gatewayapisv1.GatewaySpec{
+						Listeners: []gatewayapisv1.Listener{
+							{Name: "internal", Port: 8080},
+							{Name: "shared", Port: 443, AllowedRoutes: &gatewayapisv1.AllowedRoutes{
+								Namespaces: &gatewayapisv1.RouteNamespaces{From: ptr.To(gatewayapisv1.NamespacesFromAll)},
+							}},
+						},
+					},
+				}
+				routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
+				Expect(err).ToNot(HaveOccurred())
+				names := []string{}
+				for _, r := range routes {
+					names = append(names, r.Name)
+				}
+				if expectAdmitted {
+					Expect(names).To(ConsistOf("test-route-v1-gateway-0", "section-route"))
+				} else {
+					Expect(names).To(ConsistOf("test-route-v1-gateway-0"))
+				}
+			},
+			Entry("drops a foreign route targeting the Same-only listener by sectionName", "attacker",
+				[]gatewayapisv1.ParentReference{{Name: "gateway-0", Namespace: ptr.To(gatewayapisv1.Namespace("default")), SectionName: ptr.To(gatewayapisv1.SectionName("internal"))}}, false),
+			Entry("drops a foreign route targeting the Same-only listener by port", "attacker",
+				[]gatewayapisv1.ParentReference{{Name: "gateway-0", Namespace: ptr.To(gatewayapisv1.Namespace("default")), Port: ptr.To(gatewayapisv1.PortNumber(8080))}}, false),
+			Entry("admits a foreign route targeting the All listener by sectionName", "attacker",
+				[]gatewayapisv1.ParentReference{{Name: "gateway-0", Namespace: ptr.To(gatewayapisv1.Namespace("default")), SectionName: ptr.To(gatewayapisv1.SectionName("shared"))}}, true),
+			Entry("drops a foreign route whose sectionName and port select different listeners", "attacker",
+				[]gatewayapisv1.ParentReference{{Name: "gateway-0", Namespace: ptr.To(gatewayapisv1.Namespace("default")), SectionName: ptr.To(gatewayapisv1.SectionName("internal")), Port: ptr.To(gatewayapisv1.PortNumber(443))}}, false),
+			Entry("admits a foreign route if any of its parentRefs targets an admitting listener", "attacker",
+				[]gatewayapisv1.ParentReference{
+					{Name: "gateway-0", Namespace: ptr.To(gatewayapisv1.Namespace("default")), SectionName: ptr.To(gatewayapisv1.SectionName("internal"))},
+					{Name: "gateway-0", Namespace: ptr.To(gatewayapisv1.Namespace("default")), SectionName: ptr.To(gatewayapisv1.SectionName("shared"))},
+				}, true),
+			Entry("drops a same-namespace route whose sectionName matches no listener", "default",
+				[]gatewayapisv1.ParentReference{{Name: "gateway-0", SectionName: ptr.To(gatewayapisv1.SectionName("missing"))}}, false),
+			Entry("admits a same-namespace route targeting the Same-only listener", "default",
+				[]gatewayapisv1.ParentReference{{Name: "gateway-0", SectionName: ptr.To(gatewayapisv1.SectionName("internal"))}}, true),
+		)
 	})
 
 	Describe("#listHTTPRoutesFor", func() {

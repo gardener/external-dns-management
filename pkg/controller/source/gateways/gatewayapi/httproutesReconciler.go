@@ -10,7 +10,6 @@ import (
 	"github.com/gardener/controller-manager-library/pkg/logger"
 	"github.com/gardener/controller-manager-library/pkg/resources"
 	gatewayapisv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayapisv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 )
 
 func HTTPRoutesReconciler(c controller.Interface) (reconcile.Interface, error) {
@@ -58,29 +57,19 @@ func (r *httproutesReconciler) triggerGateways(cluster string, gateways resource
 
 func extractGatewayNames(route resources.ObjectData) resources.ObjectNameSet {
 	gatewayNames := resources.NewObjectNameSet()
-	switch data := route.(type) {
-	case *gatewayapisv1.HTTPRoute:
-		for _, ref := range data.Spec.ParentRefs {
-			if (ref.Group == nil || string(*ref.Group) == GroupKindGateway.Group) &&
-				(ref.Kind == nil || string(*ref.Kind) == GroupKindGateway.Kind) {
-				namespace := data.Namespace
-				if ref.Namespace != nil {
-					namespace = string(*ref.Namespace)
-				}
-				gatewayNames.Add(resources.NewObjectName(namespace, string(ref.Name)))
+	for _, ref := range routeParentRefs(route) {
+		if isGatewayParentRef(ref) {
+			namespace := route.GetNamespace()
+			if ref.Namespace != nil {
+				namespace = string(*ref.Namespace)
 			}
-		}
-	case *gatewayapisv1beta1.HTTPRoute:
-		for _, ref := range data.Spec.ParentRefs {
-			if (ref.Group == nil || string(*ref.Group) == GroupKindGateway.Group) &&
-				(ref.Kind == nil || string(*ref.Kind) == GroupKindGateway.Kind) {
-				namespace := data.Namespace
-				if ref.Namespace != nil {
-					namespace = string(*ref.Namespace)
-				}
-				gatewayNames.Add(resources.NewObjectName(namespace, string(ref.Name)))
-			}
+			gatewayNames.Add(resources.NewObjectName(namespace, string(ref.Name)))
 		}
 	}
 	return gatewayNames
+}
+
+func isGatewayParentRef(ref gatewayapisv1.ParentReference) bool {
+	return (ref.Group == nil || string(*ref.Group) == GroupKindGateway.Group) &&
+		(ref.Kind == nil || string(*ref.Kind) == GroupKindGateway.Kind)
 }

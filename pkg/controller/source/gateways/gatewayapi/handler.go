@@ -128,26 +128,20 @@ func (s *gatewaySource) extractServerHosts(log logger.LogContext, obj resources.
 		return append(hosts, host)
 	}
 
-	allowedRoutes := listenerAllowedRoutes(obj)
-	gatewayNamespace := obj.GetNamespace()
+	allListeners := gatewayListeners(obj)
+	gatewayName := resources.NewObjectNameForData(obj)
 
 	for _, route := range routes {
-		admitted, err := gatewayAdmitsNamespace(log, s.nsLister, gatewayNamespace, route.GetNamespace(), allowedRoutes)
+		listeners, ok := referencedListeners(route, gatewayName, allListeners)
+		if !ok {
+			continue
+		}
+		attached, err := attachedListeners(log, s.nsLister, gatewayName.Namespace(), route.GetNamespace(), listeners)
 		if err != nil {
 			return nil, err
 		}
-		if !admitted {
-			continue
-		}
-		switch r := route.(type) {
-		case *gatewayapisv1.HTTPRoute:
-			for _, h := range r.Spec.Hostnames {
-				hosts = addHost(hosts, string(h))
-			}
-		case *gatewayapisv1beta1.HTTPRoute:
-			for _, h := range r.Spec.Hostnames {
-				hosts = addHost(hosts, string(h))
-			}
+		for _, h := range attachedHostnames(routeHostnames(route), attached) {
+			hosts = addHost(hosts, string(h))
 		}
 	}
 	return hosts, nil
