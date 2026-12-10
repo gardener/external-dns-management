@@ -17,7 +17,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sts v1.51.1
 	github.com/aws/smithy-go v1.29.0
 	github.com/cloudflare/cloudflare-go/v7 v7.16.0
-	github.com/gardener/controller-manager-library v0.2.1-0.20261207085051-551a1e9d75eb
+	github.com/gardener/controller-manager-library v0.2.1-0.20261210083917-9fb071eef8e0
 	github.com/gardener/gardener v1.156.0
 	github.com/gardener/gardener/hack/tools v1.156.0
 	github.com/gardener/gardener/pkg/apis v1.156.0
