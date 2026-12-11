@@ -96,7 +96,7 @@ var _ = Describe("Kubernetes Networking Gateway Handler", func() {
 	var _ = DescribeTable("GetDNSInfo",
 		func(gateway *gatewayapisv1.Gateway, httpRoutes []*gatewayapisv1.HTTPRoute, expectedInfo *dnssource.DNSInfo) {
 			handler, err := newGatewaySourceWithRouteLister(&testRouteLister{routes: httpRoutes},
-				&testNamespaceLister{labelsByNamespace: map[string]labels.Set{"attacker": {"team": "trusted"}}}, newState())
+				&testNamespaceLister{labelsByNamespace: map[string]labels.Set{"attacker": {"team": "trusted"}, "test": {"team": "infra"}}}, newState())
 			Expect(err).To(Succeed())
 			current := &dnssource.DNSCurrentState{Names: map[dns.DNSSetName]*dnssource.DNSState{}, Targets: utils.StringSet{}}
 			annos := gateway.GetAnnotations()
@@ -437,6 +437,28 @@ var _ = Describe("Kubernetes Networking Gateway Handler", func() {
 				Protocol: gatewayapisv1.TLSProtocolType,
 			}}},
 		}, []*gatewayapisv1.HTTPRoute{sectionRoute("test", gatewayapisv1.ParentReference{})}, makeDNSInfo([]string{"*.internal.example.com"}, nil)),
+		Entry("same-namespace route is dropped when the listener Selector excludes the gateway namespace", &gatewayapisv1.Gateway{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "g1", Annotations: map[string]string{dnssource.DNS_ANNOTATION: "*"}},
+			Spec: gatewayapisv1.GatewaySpec{Listeners: []gatewayapisv1.Listener{{
+				Hostname: ptr.To(gatewayapisv1.Hostname("*.internal.example.com")),
+				AllowedRoutes: &gatewayapisv1.AllowedRoutes{Namespaces: &gatewayapisv1.RouteNamespaces{
+					From:     ptr.To(gatewayapisv1.NamespacesFromSelector),
+					Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"team": "other"}},
+				}},
+			}}},
+		},
+			[]*gatewayapisv1.HTTPRoute{sectionRoute("test", gatewayapisv1.ParentReference{})}, makeDNSInfo([]string{"*.internal.example.com"}, nil)),
+		Entry("same-namespace route is admitted when the listener Selector matches the gateway namespace", &gatewayapisv1.Gateway{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "g1", Annotations: map[string]string{dnssource.DNS_ANNOTATION: "*"}},
+			Spec: gatewayapisv1.GatewaySpec{Listeners: []gatewayapisv1.Listener{{
+				Hostname: ptr.To(gatewayapisv1.Hostname("*.internal.example.com")),
+				AllowedRoutes: &gatewayapisv1.AllowedRoutes{Namespaces: &gatewayapisv1.RouteNamespaces{
+					From:     ptr.To(gatewayapisv1.NamespacesFromSelector),
+					Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"team": "infra"}},
+				}},
+			}}},
+		},
+			[]*gatewayapisv1.HTTPRoute{sectionRoute("test", gatewayapisv1.ParentReference{})}, makeDNSInfo([]string{"*.internal.example.com", "x.evil.internal.example.com"}, nil)),
 	)
 })
 

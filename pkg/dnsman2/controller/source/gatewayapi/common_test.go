@@ -511,6 +511,10 @@ var _ = Describe("Common", func() {
 			Expect(fakeClient.Create(context.Background(), createRouteV1beta1("test-route-v1beta1-gateway-0", "gateway-0"))).To(Succeed())
 			Expect(fakeClient.Create(context.Background(), createRouteV1beta1("test-route-v1beta1-gateway-1", "gateway-1"))).To(Succeed())
 			Expect(fakeClient.Create(context.Background(), createRouteV1("test-route-v1-gateway-0", "gateway-0"))).To(Succeed())
+			// the gateway namespace matches the Selector listeners used below, so same-namespace routes are admitted
+			Expect(fakeClient.Create(context.Background(), &v1.Namespace{
+				ObjectMeta: metav1.ObjectMeta{Name: "default", Labels: map[string]string{"team": "trusted"}},
+			})).To(Succeed())
 			Expect(fakeClient.Create(context.Background(), createRouteV1("test-route-v1-gateway-1", "gateway-1"))).To(Succeed())
 		})
 
@@ -680,6 +684,101 @@ var _ = Describe("Common", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(routes).To(HaveLen(1)) // only the same-namespace test-route-v1-gateway-0
 			Expect(routes[0].Name).To(Equal("test-route-v1-gateway-0"))
+		})
+
+		DescribeTable("should evaluate a listener Selector for same-namespace HTTPRoutes too",
+			func(from gatewayapisv1.FromNamespaces, selectorLabels map[string]string, expectAdmitted bool) {
+				ar := &gatewayapisv1.AllowedRoutes{Namespaces: &gatewayapisv1.RouteNamespaces{From: ptr.To(from)}}
+				if selectorLabels != nil {
+					ar.Namespaces.Selector = &metav1.LabelSelector{MatchLabels: selectorLabels}
+				}
+				gateway := &gatewayapisv1.Gateway{
+					ObjectMeta: metav1.ObjectMeta{Name: "gateway-0", Namespace: "default"},
+					Spec:       gatewayapisv1.GatewaySpec{Listeners: []gatewayapisv1.Listener{{Name: "http", AllowedRoutes: ar}}},
+				}
+				routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
+				Expect(err).ToNot(HaveOccurred())
+				if expectAdmitted {
+					Expect(routes).To(HaveLen(1))
+				} else {
+					Expect(routes).To(BeEmpty())
+				}
+			},
+			Entry("drops when the selector excludes the gateway namespace", gatewayapisv1.NamespacesFromSelector, map[string]string{"team": "other"}, false),
+			Entry("admits when the selector matches the gateway namespace", gatewayapisv1.NamespacesFromSelector, map[string]string{"team": "trusted"}, true),
+			Entry("admits with From=Same", gatewayapisv1.NamespacesFromSame, nil, true),
+			Entry("admits with From=All", gatewayapisv1.NamespacesFromAll, nil, true),
+		)
+
+		DescribeTable("should drop a cross-namespace HTTPRoute whose namespace was deleted, even for selectors matching empty labels",
+			func(selector *metav1.LabelSelector) {
+				// no Namespace object for "tenant" exists
+				foreignRoute := &gatewayapisv1.HTTPRoute{
+					ObjectMeta: metav1.ObjectMeta{Name: "foreign-route", Namespace: "tenant"},
+					Spec: gatewayapisv1.HTTPRouteSpec{
+						CommonRouteSpec: gatewayapisv1.CommonRouteSpec{
+							ParentRefs: []gatewayapisv1.ParentReference{
+								{Name: "gateway-0", Namespace: ptr.To(gatewayapisv1.Namespace("default"))},
+							},
+						},
+					},
+				}
+				Expect(fakeClient.Create(context.Background(), foreignRoute)).To(Succeed())
+
+				gateway := &gatewayapisv1.Gateway{
+					ObjectMeta: metav1.ObjectMeta{Name: "gateway-0", Namespace: "default"},
+					Spec: gatewayapisv1.GatewaySpec{
+						Listeners: []gatewayapisv1.Listener{
+							{AllowedRoutes: &gatewayapisv1.AllowedRoutes{
+								Namespaces: &gatewayapisv1.RouteNamespaces{
+									From:     ptr.To(gatewayapisv1.NamespacesFromSelector),
+									Selector: selector,
+								},
+							}},
+						},
+					},
+				}
+				routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(routes).To(HaveLen(1)) // only the same-namespace test-route-v1-gateway-0
+				Expect(routes[0].Name).To(Equal("test-route-v1-gateway-0"))
+			},
+			Entry("empty selector", &metav1.LabelSelector{}),
+			Entry("DoesNotExist requirement", &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
+				{Key: "absent", Operator: metav1.LabelSelectorOpDoesNotExist},
+			}}),
+		)
+
+		It("should admit a cross-namespace HTTPRoute from an existing namespace without labels via an empty selector", func() {
+			Expect(fakeClient.Create(context.Background(), &v1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "tenant"}})).To(Succeed())
+			foreignRoute := &gatewayapisv1.HTTPRoute{
+				ObjectMeta: metav1.ObjectMeta{Name: "foreign-route", Namespace: "tenant"},
+				Spec: gatewayapisv1.HTTPRouteSpec{
+					CommonRouteSpec: gatewayapisv1.CommonRouteSpec{
+						ParentRefs: []gatewayapisv1.ParentReference{
+							{Name: "gateway-0", Namespace: ptr.To(gatewayapisv1.Namespace("default"))},
+						},
+					},
+				},
+			}
+			Expect(fakeClient.Create(context.Background(), foreignRoute)).To(Succeed())
+
+			gateway := &gatewayapisv1.Gateway{
+				ObjectMeta: metav1.ObjectMeta{Name: "gateway-0", Namespace: "default"},
+				Spec: gatewayapisv1.GatewaySpec{
+					Listeners: []gatewayapisv1.Listener{
+						{AllowedRoutes: &gatewayapisv1.AllowedRoutes{
+							Namespaces: &gatewayapisv1.RouteNamespaces{
+								From:     ptr.To(gatewayapisv1.NamespacesFromSelector),
+								Selector: &metav1.LabelSelector{},
+							},
+						}},
+					},
+				},
+			}
+			routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(routes).To(HaveLen(2))
 		})
 
 		It("should skip a listener with an invalid Selector instead of aborting, so cleanup can proceed", func() {

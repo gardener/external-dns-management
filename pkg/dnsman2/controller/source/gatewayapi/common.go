@@ -282,17 +282,12 @@ func listHTTPRoutes(ctx context.Context, c client.Client, gatewayObj client.Obje
 func attachedListeners(ctx context.Context, c client.Client, gatewayObj client.Object, listeners []gatewayapisv1.Listener, routeNamespace string) ([]gatewayapisv1.Listener, error) {
 	var (
 		attached []gatewayapisv1.Listener
-		nsLabels labels.Set // lazily fetched, only for the Selector case
+		// route namespace labels, fetched at most once and only for the Selector case
+		nsFetched, nsExists bool
+		nsLabels            labels.Set
 	)
 	for _, listener := range listeners {
 		if !listenerAllowsHTTPRoute(listener) {
-			continue
-		}
-		// shortcut: default/All/Selector listeners all admit same-namespace routes; only a
-		// Selector listener whose selector excludes its own namespace is mishandled here.
-		// Upgrade to evaluating the selector if that config must be honored.
-		if routeNamespace == gatewayObj.GetNamespace() {
-			attached = append(attached, listener)
 			continue
 		}
 		from := gatewayapisv1.NamespacesFromSame
@@ -300,6 +295,10 @@ func attachedListeners(ctx context.Context, c client.Client, gatewayObj client.O
 			from = *ar.Namespaces.From
 		}
 		switch from {
+		case gatewayapisv1.NamespacesFromSame:
+			if routeNamespace == gatewayObj.GetNamespace() {
+				attached = append(attached, listener)
+			}
 		case gatewayapisv1.NamespacesFromAll:
 			attached = append(attached, listener)
 		case gatewayapisv1.NamespacesFromSelector:
@@ -310,18 +309,19 @@ func attachedListeners(ctx context.Context, c client.Client, gatewayObj client.O
 				logf.FromContext(ctx).Info("ignoring listener with invalid allowedRoutes namespace selector", "gateway", client.ObjectKeyFromObject(gatewayObj), "listener", listener.Name, "error", err.Error())
 				continue
 			}
-			if nsLabels == nil {
+			if !nsFetched {
+				nsFetched = true
 				ns := &corev1.Namespace{}
 				if err := c.Get(ctx, client.ObjectKey{Name: routeNamespace}, ns); err != nil {
 					if !apierrors.IsNotFound(err) {
 						return nil, err
 					}
-					nsLabels = labels.Set{} // deleted namespace matches no selector; don't abort (would block cleanup)
 				} else {
-					nsLabels = ns.Labels
+					nsExists, nsLabels = true, ns.Labels
 				}
 			}
-			if selector.Matches(nsLabels) {
+			// a deleted namespace matches no selector, not even an empty one, so cleanup can proceed
+			if nsExists && selector.Matches(nsLabels) {
 				attached = append(attached, listener)
 			}
 		}

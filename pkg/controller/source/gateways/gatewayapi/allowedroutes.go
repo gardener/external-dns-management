@@ -56,19 +56,16 @@ func attachedListeners(log logger.LogContext, nsLister namespaceLister, gatewayN
 		if !listenerAllowsHTTPRoute(listener) {
 			continue
 		}
-		// shortcut: default/All/Selector listeners all admit same-namespace routes; only a
-		// Selector listener whose selector excludes its own namespace is mishandled here.
-		// Upgrade to evaluating the selector if that config must be honored.
-		if routeNamespace == gatewayNamespace {
-			attached = append(attached, listener)
-			continue
-		}
 		ar := listener.AllowedRoutes
 		from := gatewayapisv1.NamespacesFromSame
 		if ar != nil && ar.Namespaces != nil && ar.Namespaces.From != nil {
 			from = *ar.Namespaces.From
 		}
 		switch from {
+		case gatewayapisv1.NamespacesFromSame:
+			if routeNamespace == gatewayNamespace {
+				attached = append(attached, listener)
+			}
 		case gatewayapisv1.NamespacesFromAll:
 			attached = append(attached, listener)
 		case gatewayapisv1.NamespacesFromSelector:
