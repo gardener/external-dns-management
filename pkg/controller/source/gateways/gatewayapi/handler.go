@@ -26,8 +26,9 @@ type httpRouteLister interface {
 
 type gatewaySource struct {
 	source.DefaultDNSSource
-	lister httpRouteLister
-	state  *routesState
+	lister   httpRouteLister
+	nsLister namespaceLister
+	state    *routesState
 }
 
 // NewGatewaySource is the DNSSource for gateways.gateway.networking.k8s.io resources.
@@ -36,15 +37,19 @@ func NewGatewaySource(c controller.Interface) (source.DNSSource, error) {
 	if err != nil {
 		return nil, err
 	}
+	nsLister, err := newNamespaceLister(c)
+	if err != nil {
+		return nil, err
+	}
 	state, err := getOrCreateSharedState(c)
 	if err != nil {
 		return nil, err
 	}
-	return newGatewaySourceWithRouteLister(lister, state)
+	return newGatewaySourceWithRouteLister(lister, nsLister, state)
 }
 
-func newGatewaySourceWithRouteLister(lister httpRouteLister, state *routesState) (source.DNSSource, error) {
-	return &gatewaySource{lister: lister, DefaultDNSSource: source.NewDefaultDNSSource(nil), state: state}, nil
+func newGatewaySourceWithRouteLister(lister httpRouteLister, nsLister namespaceLister, state *routesState) (source.DNSSource, error) {
+	return &gatewaySource{lister: lister, nsLister: nsLister, DefaultDNSSource: source.NewDefaultDNSSource(nil), state: state}, nil
 }
 
 func (s *gatewaySource) Setup() error {
@@ -59,9 +64,9 @@ func (s *gatewaySource) Setup() error {
 	return nil
 }
 
-func (s *gatewaySource) GetDNSInfo(_ logger.LogContext, obj resources.ObjectData, current *source.DNSCurrentState) (*source.DNSInfo, error) {
+func (s *gatewaySource) GetDNSInfo(log logger.LogContext, obj resources.ObjectData, current *source.DNSCurrentState) (*source.DNSInfo, error) {
 	info := &source.DNSInfo{}
-	hosts, err := s.extractServerHosts(obj)
+	hosts, err := s.extractServerHosts(log, obj)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +92,7 @@ func (s *gatewaySource) GetDNSInfo(_ logger.LogContext, obj resources.ObjectData
 	return info, nil
 }
 
-func (s *gatewaySource) extractServerHosts(obj resources.ObjectData) ([]string, error) {
+func (s *gatewaySource) extractServerHosts(log logger.LogContext, obj resources.ObjectData) ([]string, error) {
 	var hosts []string
 	switch data := obj.(type) {
 	case *gatewayapisv1.Gateway:
@@ -123,16 +128,20 @@ func (s *gatewaySource) extractServerHosts(obj resources.ObjectData) ([]string, 
 		return append(hosts, host)
 	}
 
+	allListeners := gatewayListeners(obj)
+	gatewayName := resources.NewObjectNameForData(obj)
+
 	for _, route := range routes {
-		switch r := route.(type) {
-		case *gatewayapisv1.HTTPRoute:
-			for _, h := range r.Spec.Hostnames {
-				hosts = addHost(hosts, string(h))
-			}
-		case *gatewayapisv1beta1.HTTPRoute:
-			for _, h := range r.Spec.Hostnames {
-				hosts = addHost(hosts, string(h))
-			}
+		listeners, ok := referencedListeners(route, gatewayName, allListeners)
+		if !ok {
+			continue
+		}
+		attached, err := attachedListeners(log, s.nsLister, gatewayName.Namespace(), route.GetNamespace(), listeners)
+		if err != nil {
+			return nil, err
+		}
+		for _, h := range attachedHostnames(routeHostnames(route), attached) {
+			hosts = addHost(hosts, string(h))
 		}
 	}
 	return hosts, nil
