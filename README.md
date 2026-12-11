@@ -413,6 +413,58 @@ status:
 
 In this case, a single `DNSEntry` with domain name `foo.example.com` and target IP `1.2.3.4` would be created. 
 
+##### Contribution of HTTPRoutes
+
+An `HTTPRoute` contributes its `spec.hostnames` to a `Gateway` only if the `Gateway` accepts the route according to the
+[Gateway API attachment rules](https://gateway-api.sigs.k8s.io/reference/api-spec/main/spec/#parentreference).
+The `HTTPRoute` itself needs no annotation.
+
+A listener of the `Gateway` accepts the route if all of these conditions hold:
+
+1. **Parent reference**: one of the route's `spec.parentRefs` references the `Gateway`. If the reference sets `sectionName` and/or `port`,
+   only the listeners with matching `name` and/or `port` are considered. Otherwise, all listeners are considered.
+2. **Route kind**: the listener's `allowedRoutes.kinds` includes `HTTPRoute`. If `kinds` is not set, the listener protocol decides:
+   `TLS`, `TCP` and `UDP` listeners don't accept `HTTPRoutes`.
+3. **Namespace**: the listener's `allowedRoutes.namespaces.from` admits the route's namespace:
+   - `Same` (default): only routes in the `Gateway`'s own namespace.
+   - `All`: routes in any namespace.
+   - `Selector`: routes in namespaces whose labels match `allowedRoutes.namespaces.selector`. This also applies to the `Gateway`'s own namespace.
+     A deleted namespace matches no selector. A listener with an invalid selector accepts no routes.
+
+Of the accepted route's hostnames, only those within the `hostname` of an accepting listener are used.
+A listener without `hostname` allows any hostname. A wildcard listener hostname like `*.example.com` covers subdomains of any depth, but not `example.com` itself.
+A route without `spec.hostnames` contributes nothing beyond the listener hostnames. A route none of whose hostnames fits an accepting listener is ignored.
+
+For the `Gateway` above, consider these `HTTPRoutes` in other namespaces:
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: shop
+  namespace: shop # labelled with shared-gateway-access: "true"
+spec:
+  parentRefs:
+    - name: my-gateway
+      namespace: default
+      sectionName: https
+  hostnames:
+    - foo.example.com # accepted (same name as the listener hostname, so no additional DNS entry)
+    - bar.example.com # ignored: not within listener hostname foo.example.com
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: other
+  namespace: other # not labelled
+spec:
+  parentRefs:
+    - name: my-gateway
+      namespace: default
+  hostnames:
+    - foo.example.com # ignored: namespace not admitted by the listener selector
+```
+
 See the [Gateway API tutorial](docs/usage/tutorials/gateway-api-gateways.md) for a more detailed example.
 
 ## The Model
