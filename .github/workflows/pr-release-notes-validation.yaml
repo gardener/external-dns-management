@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   validate-release-notes:
-    uses: gardener/cc-utils/.github/workflows/validate-release-notes.yaml@25f19dcc8577d61e66908a492970e090e1aa46ee # 1.2889.0
+    uses: gardener/cc-utils/.github/workflows/validate-release-notes.yaml@926bb3ac488cbc5f0ad5990e14f94092c9357898 # 1.2890.0
     permissions:
       pull-requests: read
     with:
