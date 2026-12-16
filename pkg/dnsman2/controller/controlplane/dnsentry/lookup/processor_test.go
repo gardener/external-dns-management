@@ -312,6 +312,33 @@ var _ = Describe("Lookup processor", func() {
 		// after the Upsert replacing host3c with not-existing-host, each periodic run produces one error
 		Expect(stat3.errorCount).To(BeNumerically(">", 0))
 	})
+
+	It("discards a stale in-flight lookup when Upsert commits a fresh result for unchanged hostnames", func() {
+		processor.Upsert(ctx, nameE1, LookupAllHostnamesIPs(ctx, "host1"), quantum)
+		mlh.lookupMap["host1"] = MockLookupHostResult{IPs: []net.IP{net.ParseIP("1.1.1.99")}}
+		fresh := LookupAllHostnamesIPs(ctx, "host1")
+		// the in-flight lookup will return the stale address
+		mlh.lookupMap["host1"] = MockLookupHostResult{IPs: []net.IP{net.ParseIP("1.1.1.1")}}
+		mlh.delay = 40 * quantum
+		time.Sleep(2 * quantum)
+
+		processor.lock.Lock()
+		job := processor.queue[0]
+		processor.lock.Unlock()
+		_, skipped := processor.runJob(ctx)
+		Expect(skipped).To(BeNil())
+		Expect(job.running.Load()).To(BeTrue())
+		// let the goroutine snapshot hostnames/generation and enter the slow lookup
+		time.Sleep(5 * quantum)
+
+		processor.Upsert(ctx, nameE1, fresh, quantum)
+		Eventually(job.running.Load, 5*time.Second, quantum).Should(BeFalse())
+
+		Expect(entryTrigger.getTriggerCount()[nameE1]).To(Equal(1))
+		job.lock.Lock()
+		defer job.lock.Unlock()
+		Expect(job.oldLookupResults.AllIPAddrs.UnsortedList()).To(ConsistOf("1.1.1.99"))
+	})
 })
 
 var _ = Describe("isTimeoutError", func() {
