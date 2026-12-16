@@ -65,25 +65,37 @@ jobs:
     if: needs.post-upgrade-tasks.outputs.has-changes == 'true'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      # `id-token: write` is required for the OIDC token exchange performed by the `github-auth` action.
+      # The commit and push below authenticate with the `Federated GitHub Access` token instead of the default
+      # `GITHUB_TOKEN`, so access to the branches can be restricted via a GitHub App RuleSet.
+      id-token: write
+      contents: read
     steps:
+      - name: Get Federated GitHub Access token
+        id: fed-token
+        uses: gardener/cc-utils/.github/actions/github-auth@e4c03adb1925814693db7e16a439c3f297ac7f6c # 1.2892.0
+        with:
+          token-server: ${{ vars.FEDERATED_GITHUB_ACCESS_TOKEN_SERVER }}
+          repositories: ${{ github.event.repository.name }}
+          permissions: |-
+            contents: write
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.ref }}
-      - name: Set up git identity
-        uses: gardener/cc-utils/.github/actions/setup-git-identity@e4c03adb1925814693db7e16a439c3f297ac7f6c # 1.2892.0
+          token: ${{ steps.fed-token.outputs.token }}
       - name: Download patch
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: post-upgrade-changes
           path: ${{ runner.temp }}
-      - name: Apply patch and push
-        env:
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      - name: Apply patch
         run: |
           set -euo pipefail
           git apply --3way --whitespace=nowarn "${RUNNER_TEMP}/post-upgrade.patch"
-          git add -A
-          git commit -m "Run make tidy and make generate"
-          git push origin "HEAD:${HEAD_REF}"
+      - name: Create signed commit and push
+        uses: gardener/cc-utils/.github/actions/signed-commit@e4c03adb1925814693db7e16a439c3f297ac7f6c # 1.2892.0
+        with:
+          token: ${{ steps.fed-token.outputs.token }}
+          branch: ${{ github.event.pull_request.head.ref }}
+          message: Run make tidy; Run make generate
