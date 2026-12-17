@@ -73,7 +73,7 @@ jobs:
     steps:
       - name: Get Federated GitHub Access token
         id: fed-token
-        uses: gardener/cc-utils/.github/actions/github-auth@e01baed8d4b7da23d1bdbfeaf8c42dae4e421ea6 # 1.2893.0
+        uses: gardener/cc-utils/.github/actions/github-auth@08c267ab981b54225f5958b53ffe6970054f241c # 1.2895.0
         with:
           token-server: ${{ vars.FEDERATED_GITHUB_ACCESS_TOKEN_SERVER }}
           repositories: ${{ github.event.repository.name }}
@@ -94,7 +94,7 @@ jobs:
           set -euo pipefail
           git apply --3way --whitespace=nowarn "${RUNNER_TEMP}/post-upgrade.patch"
       - name: Create signed commit and push
-        uses: gardener/cc-utils/.github/actions/signed-commit@e01baed8d4b7da23d1bdbfeaf8c42dae4e421ea6 # 1.2893.0
+        uses: gardener/cc-utils/.github/actions/signed-commit@08c267ab981b54225f5958b53ffe6970054f241c # 1.2895.0
         with:
           token: ${{ steps.fed-token.outputs.token }}
           branch: ${{ github.event.pull_request.head.ref }}
