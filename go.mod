@@ -13,7 +13,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.51.0
 	github.com/aws/aws-sdk-go-v2/config v1.33.6
 	github.com/aws/aws-sdk-go-v2/credentials v1.20.6
-	github.com/aws/aws-sdk-go-v2/service/route53 v1.75.1
+	github.com/aws/aws-sdk-go-v2/service/route53 v1.76.0
 	github.com/aws/aws-sdk-go-v2/service/sts v1.51.1
 	github.com/aws/smithy-go v1.31.0
 	github.com/cloudflare/cloudflare-go/v7 v7.16.0
