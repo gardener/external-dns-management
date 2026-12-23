@@ -27,7 +27,7 @@ jobs:
 
   component-descriptor:
     if: ${{ github.repository == 'gardener/external-dns-management' && (github.event_name != 'pull_request_target' || (github.event_name == 'pull_request_target' && github.event.label.name == vars.DEFAULT_LABEL_OK_TO_TEST && vars.DEFAULT_LABEL_OK_TO_TEST != '')) }}
-    uses: gardener/cc-utils/.github/workflows/post-build.yaml@5732369e450649e5036403692c0f9d5c07a38b4f # 1.2896.0
+    uses: gardener/cc-utils/.github/workflows/post-build.yaml@c727fb89026532bf999bb5b1fe0588270e74bc55 # 1.2897.0
     needs:
       - build
     permissions:
