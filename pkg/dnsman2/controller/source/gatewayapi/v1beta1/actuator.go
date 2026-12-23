@@ -51,7 +51,10 @@ func (a *Actuator) ReconcileSourceObject(
 	var input *common.DNSSpecInput
 	if a.IsRelevantSourceObject(r, gateway) {
 		var err error
-		input, err = gatewayapi.GetDNSSpecInput(ctx, r, gateway)
+		// Optional resources (GRPCRoute, TLSRoute, ListenerSet) are intentionally not supported here:
+		// this controller only runs if Gateway API v1 is not served, i.e. for Gateway API < v1.0,
+		// where ListenerSet does not exist and GRPCRoute/TLSRoute are only experimental v1alpha2.
+		input, err = gatewayapi.GetDNSSpecInput(ctx, r, gateway, gatewayapi.OptionalResources{})
 		if err != nil {
 			r.Recorder.DedupEventf(gateway, corev1.EventTypeWarning, "Invalid", "Reconcile", "%s", err)
 			return reconcile.Result{}, err

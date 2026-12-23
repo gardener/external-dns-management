@@ -24,10 +24,13 @@ const (
 	// ControllerName is the name of this controller.
 	ControllerName = "crdwatch-source"
 
-	gatewayAPIGatewaysName   = "gateways." + gatewayapisv1.GroupName
-	gatewayAPIHTTPRoutesName = "httproutes." + gatewayapisv1.GroupName
-	istioGatewaysName        = "gateways." + istiov1.GroupName
-	istioVirtualServicesName = "virtualservices." + istiov1.GroupName
+	gatewayAPIGatewaysName     = "gateways." + gatewayapisv1.GroupName
+	gatewayAPIHTTPRoutesName   = "httproutes." + gatewayapisv1.GroupName
+	gatewayAPIGRPCRoutesName   = "grpcroutes." + gatewayapisv1.GroupName
+	gatewayAPITLSRoutesName    = "tlsroutes." + gatewayapisv1.GroupName
+	gatewayAPIListenerSetsName = "listenersets." + gatewayapisv1.GroupName
+	istioGatewaysName          = "gateways." + istiov1.GroupName
+	istioVirtualServicesName   = "virtualservices." + istiov1.GroupName
 )
 
 // AddToManager adds Reconciler to the given manager.
@@ -71,6 +74,9 @@ func relevantCRDPredicate() predicate.Funcs {
 func isRelevantCRD(name string) bool {
 	return name == gatewayAPIGatewaysName ||
 		name == gatewayAPIHTTPRoutesName ||
+		name == gatewayAPIGRPCRoutesName ||
+		name == gatewayAPITLSRoutesName ||
+		name == gatewayAPIListenerSetsName ||
 		name == istioGatewaysName ||
 		name == istioVirtualServicesName
 }

@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	gatewayapisv1 "sigs.k8s.io/gateway-api/apis/v1"
+	gatewayapisv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
 	gatewayapisv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 
 	dnsmanclient "github.com/gardener/external-dns-management/pkg/dnsman2/client"
@@ -78,7 +79,7 @@ var _ = Describe("Common", func() {
 					},
 				},
 			}
-			input, err := GetDNSSpecInput(context.Background(), reconciler, gateway)
+			input, err := GetDNSSpecInput(context.Background(), reconciler, gateway, OptionalResources{})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(input.Names.ToSlice()).To(Equal([]string{"wikipedia.org"}))
 			Expect(input.Targets.ToSlice()).To(Equal([]string{"1.0.0.1"}))
@@ -104,7 +105,7 @@ var _ = Describe("Common", func() {
 					},
 				},
 			}
-			input, err := GetDNSSpecInput(context.Background(), reconciler, gateway)
+			input, err := GetDNSSpecInput(context.Background(), reconciler, gateway, OptionalResources{})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(input.Names.ToSlice()).To(Equal([]string{"example.com"}))
 			Expect(input.Targets.ToSlice()).To(Equal([]string{"1.1.1.1"}))
@@ -265,28 +266,28 @@ var _ = Describe("Common", func() {
 
 		It("should get a single DNS name based on the annotation", func() {
 			gateway.Annotations["dns.gardener.cloud/dnsnames"] = "wikipedia.org"
-			names, err := getDNSNames(context.Background(), reconciler, gateway, gateway.Annotations)
+			names, err := getDNSNames(context.Background(), reconciler, gateway, gateway.Annotations, OptionalResources{})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(names.ToSlice()).To(Equal([]string{"wikipedia.org"}))
 		})
 
 		It("should get all DNS names with a wildcard annotation", func() {
 			gateway.Annotations["dns.gardener.cloud/dnsnames"] = "*"
-			names, err := getDNSNames(context.Background(), reconciler, gateway, gateway.Annotations)
+			names, err := getDNSNames(context.Background(), reconciler, gateway, gateway.Annotations, OptionalResources{})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(names.ToSlice()).To(Equal([]string{"example.com", "wikipedia.org"}))
 		})
 
 		It("should get all DNS names with a wildcard annotation (alias value 'all')", func() {
 			gateway.Annotations["dns.gardener.cloud/dnsnames"] = "all"
-			names, err := getDNSNames(context.Background(), reconciler, gateway, gateway.Annotations)
+			names, err := getDNSNames(context.Background(), reconciler, gateway, gateway.Annotations, OptionalResources{})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(names.ToSlice()).To(Equal([]string{"example.com", "wikipedia.org"}))
 		})
 
 		It("should return an error if an annotated DNS name is not declared by the Gateway's listeners", func() {
 			gateway.Annotations["dns.gardener.cloud/dnsnames"] = "notlistened.to"
-			_, err := getDNSNames(context.Background(), reconciler, gateway, gateway.Annotations)
+			_, err := getDNSNames(context.Background(), reconciler, gateway, gateway.Annotations, OptionalResources{})
 			Expect(err).To(MatchError("annotated dns names notlistened.to not declared by gateway.spec.listeners[].hostname"))
 		})
 
@@ -306,7 +307,7 @@ var _ = Describe("Common", func() {
 					},
 				},
 			}
-			names, err := getDNSNames(context.Background(), reconciler, gatewayv1beta1, gatewayv1beta1.Annotations)
+			names, err := getDNSNames(context.Background(), reconciler, gatewayv1beta1, gatewayv1beta1.Annotations, OptionalResources{})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(names.ToSlice()).To(Equal([]string{"example.com", "wikipedia.org"}))
 		})
@@ -372,7 +373,7 @@ var _ = Describe("Common", func() {
 					},
 				},
 			}
-			hosts, err := extractHosts(context.Background(), fakeClient, gateway)
+			hosts, err := extractHosts(context.Background(), fakeClient, gateway, OptionalResources{})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(hosts).To(Equal([]string{"wikipedia.org", "example.com"}))
 		})
@@ -390,7 +391,7 @@ var _ = Describe("Common", func() {
 					},
 				},
 			}
-			hosts, err := extractHosts(context.Background(), fakeClient, gateway)
+			hosts, err := extractHosts(context.Background(), fakeClient, gateway, OptionalResources{})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(hosts).To(Equal([]string{"wikipedia.org", "example.com"}))
 		})
@@ -409,7 +410,7 @@ var _ = Describe("Common", func() {
 					},
 				},
 			}
-			hosts, err := extractHosts(context.Background(), fakeClient, gateway)
+			hosts, err := extractHosts(context.Background(), fakeClient, gateway, OptionalResources{})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(hosts).To(Equal([]string{"wikipedia.org", "*.gardener.cloud", "example.com"}))
 		})
@@ -427,7 +428,7 @@ var _ = Describe("Common", func() {
 					},
 				},
 			}
-			hosts, err := extractHosts(context.Background(), fakeClient, gateway)
+			hosts, err := extractHosts(context.Background(), fakeClient, gateway, OptionalResources{})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(hosts).To(Equal([]string{"*.wikipedia.org", "*.baz.example.com", "a.b.baz.example.com"}))
 		})
@@ -468,7 +469,7 @@ var _ = Describe("Common", func() {
 		})
 	})
 
-	Describe("#listHTTPRoutes", func() {
+	Describe("#listAttached", func() {
 		var (
 			fakeClient client.Client
 		)
@@ -526,10 +527,10 @@ var _ = Describe("Common", func() {
 				},
 				Spec: gatewayapisv1beta1.GatewaySpec{Listeners: []gatewayapisv1beta1.Listener{{Name: "http"}}},
 			}
-			routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
+			routes, err := listAttached(context.Background(), fakeClient, gateway, OptionalResources{})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(routes).To(HaveLen(1))
-			Expect(routes[0].Name).To(Equal("test-route-v1beta1-gateway-1"))
+			Expect(routes[0].obj.GetName()).To(Equal("test-route-v1beta1-gateway-1"))
 		})
 
 		It("should list HTTPRoutes for Gateway v1", func() {
@@ -540,10 +541,10 @@ var _ = Describe("Common", func() {
 				},
 				Spec: gatewayapisv1.GatewaySpec{Listeners: []gatewayapisv1.Listener{{Name: "http"}}},
 			}
-			routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
+			routes, err := listAttached(context.Background(), fakeClient, gateway, OptionalResources{})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(routes).To(HaveLen(1))
-			Expect(routes[0].Name).To(Equal("test-route-v1-gateway-0"))
+			Expect(routes[0].obj.GetName()).To(Equal("test-route-v1-gateway-0"))
 		})
 
 		It("should return an empty list if no HTTPRoute references the Gateway", func() {
@@ -553,7 +554,7 @@ var _ = Describe("Common", func() {
 					Namespace: "default",
 				},
 			}
-			routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
+			routes, err := listAttached(context.Background(), fakeClient, gateway, OptionalResources{})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(routes).To(BeEmpty())
 		})
@@ -575,10 +576,10 @@ var _ = Describe("Common", func() {
 				ObjectMeta: metav1.ObjectMeta{Name: "gateway-0", Namespace: "default"},
 				Spec:       gatewayapisv1.GatewaySpec{Listeners: []gatewayapisv1.Listener{{Name: "http"}}},
 			}
-			routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
+			routes, err := listAttached(context.Background(), fakeClient, gateway, OptionalResources{})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(routes).To(HaveLen(1)) // only the same-namespace test-route-v1-gateway-0
-			Expect(routes[0].Name).To(Equal("test-route-v1-gateway-0"))
+			Expect(routes[0].obj.GetName()).To(Equal("test-route-v1-gateway-0"))
 		})
 
 		It("should admit a cross-namespace HTTPRoute when a listener allows namespaces From=All", func() {
@@ -604,7 +605,7 @@ var _ = Describe("Common", func() {
 					},
 				},
 			}
-			routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
+			routes, err := listAttached(context.Background(), fakeClient, gateway, OptionalResources{})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(routes).To(HaveLen(2))
 		})
@@ -639,13 +640,13 @@ var _ = Describe("Common", func() {
 						},
 					},
 				}
-				routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
+				routes, err := listAttached(context.Background(), fakeClient, gateway, OptionalResources{})
 				Expect(err).ToNot(HaveOccurred())
 				if expectAdmitted {
 					Expect(routes).To(HaveLen(2)) // foreign-route + same-namespace test-route-v1-gateway-0
 				} else {
 					Expect(routes).To(HaveLen(1))
-					Expect(routes[0].Name).To(Equal("test-route-v1-gateway-0"))
+					Expect(routes[0].obj.GetName()).To(Equal("test-route-v1-gateway-0"))
 				}
 			},
 			Entry("admits when the route namespace matches the selector", map[string]string{"team": "trusted"}, true),
@@ -680,10 +681,10 @@ var _ = Describe("Common", func() {
 					},
 				},
 			}
-			routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
+			routes, err := listAttached(context.Background(), fakeClient, gateway, OptionalResources{})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(routes).To(HaveLen(1)) // only the same-namespace test-route-v1-gateway-0
-			Expect(routes[0].Name).To(Equal("test-route-v1-gateway-0"))
+			Expect(routes[0].obj.GetName()).To(Equal("test-route-v1-gateway-0"))
 		})
 
 		DescribeTable("should evaluate a listener Selector for same-namespace HTTPRoutes too",
@@ -696,7 +697,7 @@ var _ = Describe("Common", func() {
 					ObjectMeta: metav1.ObjectMeta{Name: "gateway-0", Namespace: "default"},
 					Spec:       gatewayapisv1.GatewaySpec{Listeners: []gatewayapisv1.Listener{{Name: "http", AllowedRoutes: ar}}},
 				}
-				routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
+				routes, err := listAttached(context.Background(), fakeClient, gateway, OptionalResources{})
 				Expect(err).ToNot(HaveOccurred())
 				if expectAdmitted {
 					Expect(routes).To(HaveLen(1))
@@ -738,10 +739,10 @@ var _ = Describe("Common", func() {
 						},
 					},
 				}
-				routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
+				routes, err := listAttached(context.Background(), fakeClient, gateway, OptionalResources{})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(routes).To(HaveLen(1)) // only the same-namespace test-route-v1-gateway-0
-				Expect(routes[0].Name).To(Equal("test-route-v1-gateway-0"))
+				Expect(routes[0].obj.GetName()).To(Equal("test-route-v1-gateway-0"))
 			},
 			Entry("empty selector", &metav1.LabelSelector{}),
 			Entry("DoesNotExist requirement", &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
@@ -776,7 +777,7 @@ var _ = Describe("Common", func() {
 					},
 				},
 			}
-			routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
+			routes, err := listAttached(context.Background(), fakeClient, gateway, OptionalResources{})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(routes).To(HaveLen(2))
 		})
@@ -818,7 +819,7 @@ var _ = Describe("Common", func() {
 					},
 				},
 			}
-			routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
+			routes, err := listAttached(context.Background(), fakeClient, gateway, OptionalResources{})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(routes).To(HaveLen(2)) // foreign-route admitted by the valid listener + test-route-v1-gateway-0
 		})
@@ -840,13 +841,13 @@ var _ = Describe("Common", func() {
 					ObjectMeta: metav1.ObjectMeta{Name: "gateway-2", Namespace: "default"},
 					Spec:       gatewayapisv1.GatewaySpec{Listeners: listeners},
 				}
-				routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
+				routes, err := listAttached(context.Background(), fakeClient, gateway, OptionalResources{})
 				Expect(err).ToNot(HaveOccurred())
 				if expectedHostnames == nil {
 					Expect(routes).To(BeEmpty())
 				} else {
 					Expect(routes).To(HaveLen(1))
-					Expect(routes[0].Spec.Hostnames).To(ConsistOf(expectedHostnames))
+					Expect(routes[0].hostnames).To(ConsistOf(expectedHostnames))
 				}
 			},
 			Entry("drops a route on a listener whose kinds exclude HTTPRoute", "default",
@@ -922,11 +923,11 @@ var _ = Describe("Common", func() {
 						},
 					},
 				}
-				routes, err := listHTTPRoutes(context.Background(), fakeClient, gateway)
+				routes, err := listAttached(context.Background(), fakeClient, gateway, OptionalResources{})
 				Expect(err).ToNot(HaveOccurred())
 				names := []string{}
 				for _, r := range routes {
-					names = append(names, r.Name)
+					names = append(names, r.obj.GetName())
 				}
 				if expectAdmitted {
 					Expect(names).To(ConsistOf("test-route-v1-gateway-0", "section-route"))
@@ -954,7 +955,7 @@ var _ = Describe("Common", func() {
 		)
 	})
 
-	Describe("#listHTTPRoutesFor", func() {
+	Describe("#listCandidates", func() {
 		var (
 			fakeClient client.Client
 		)
@@ -979,26 +980,24 @@ var _ = Describe("Common", func() {
 		})
 
 		It("should reject unknown gateway types", func() {
-			_, _, err := listHTTPRoutesFor(context.Background(), fakeClient, &v1.Pod{})
+			_, err := listCandidates(context.Background(), fakeClient, &v1.Pod{}, OptionalResources{})
 			Expect(err).To(MatchError("unknown gateway object: *v1.Pod"))
 		})
 
 		It("should list HTTPRoutes for Gateway API v1beta1", func() {
 			gateway := &gatewayapisv1beta1.Gateway{}
-			routes, gvk, err := listHTTPRoutesFor(context.Background(), fakeClient, gateway)
+			routes, err := listCandidates(context.Background(), fakeClient, gateway, OptionalResources{})
 			Expect(err).NotTo(HaveOccurred())
-			Expect(gvk).To(HaveValue(Equal(GetGVKV1beta1())))
 			Expect(routes).To(HaveLen(1))
-			Expect(routes[0].Name).To(Equal("test-route-v1beta1"))
+			Expect(routes[0].GetName()).To(Equal("test-route-v1beta1"))
 		})
 
 		It("should list HTTPRoutes for Gateway API v1", func() {
 			gateway := &gatewayapisv1.Gateway{}
-			routes, gvk, err := listHTTPRoutesFor(context.Background(), fakeClient, gateway)
+			routes, err := listCandidates(context.Background(), fakeClient, gateway, OptionalResources{})
 			Expect(err).NotTo(HaveOccurred())
-			Expect(gvk).To(HaveValue(Equal(GetGVKV1())))
 			Expect(routes).To(HaveLen(1))
-			Expect(routes[0].Name).To(Equal("test-route-v1"))
+			Expect(routes[0].GetName()).To(Equal("test-route-v1"))
 		})
 	})
 
@@ -1110,6 +1109,161 @@ var _ = Describe("Common", func() {
 			actual, err := getStatusAddresses(gateway)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(actual).To(Equal(expected))
+		})
+	})
+
+	Describe("#DetermineOptionalResources", func() {
+		var dc *fakediscovery.FakeDiscovery
+
+		BeforeEach(func() {
+			dc = &fakediscovery.FakeDiscovery{Fake: &testing.Fake{}}
+		})
+
+		It("should return no optional resources if none are served", func() {
+			dc.Resources = []*metav1.APIResourceList{
+				{GroupVersion: "gateway.networking.k8s.io/v1", APIResources: []metav1.APIResource{{Kind: "Gateway"}, {Kind: "HTTPRoute"}}},
+			}
+			Expect(DetermineOptionalResources(dc)).To(Equal(OptionalResources{}))
+		})
+
+		It("should prefer TLSRoute v1 over v1alpha2", func() {
+			dc.Resources = []*metav1.APIResourceList{
+				{GroupVersion: "gateway.networking.k8s.io/v1", APIResources: []metav1.APIResource{{Kind: "GRPCRoute"}, {Kind: "TLSRoute"}, {Kind: "ListenerSet"}}},
+				{GroupVersion: "gateway.networking.k8s.io/v1alpha2", APIResources: []metav1.APIResource{{Kind: "TLSRoute"}}},
+			}
+			Expect(DetermineOptionalResources(dc)).To(Equal(OptionalResources{GRPCRoute: true, TLSRoute: V1, ListenerSet: true}))
+		})
+
+		It("should fall back to TLSRoute v1alpha2", func() {
+			dc.Resources = []*metav1.APIResourceList{
+				{GroupVersion: "gateway.networking.k8s.io/v1alpha2", APIResources: []metav1.APIResource{{Kind: "TLSRoute"}}},
+			}
+			Expect(DetermineOptionalResources(dc)).To(Equal(OptionalResources{TLSRoute: V1Alpha2}))
+		})
+	})
+
+	Describe("#ExtractGatewayKeysFromObject", func() {
+		It("should extract the gateway key from a ListenerSet", func() {
+			ls := &gatewayapisv1.ListenerSet{
+				ObjectMeta: metav1.ObjectMeta{Name: "ls", Namespace: "ls-namespace"},
+				Spec:       gatewayapisv1.ListenerSetSpec{ParentRef: gatewayapisv1.ParentGatewayReference{Name: "gw"}},
+			}
+			Expect(ExtractGatewayKeysFromObject(GetGVKV1(), ls)).To(ConsistOf(client.ObjectKey{Namespace: "ls-namespace", Name: "gw"}))
+		})
+
+		It("should extract the gateway keys from a GRPCRoute", func() {
+			route := &gatewayapisv1.GRPCRoute{
+				ObjectMeta: metav1.ObjectMeta{Name: "r", Namespace: "route-namespace"},
+				Spec: gatewayapisv1.GRPCRouteSpec{CommonRouteSpec: gatewayapisv1.CommonRouteSpec{ParentRefs: []gatewayapisv1.ParentReference{
+					{Name: "gw", Namespace: ptr.To(gatewayapisv1.Namespace("gw-namespace"))},
+					{Name: "other", Kind: ptr.To(gatewayapisv1.Kind("Service"))},
+				}}},
+			}
+			Expect(ExtractGatewayKeysFromObject(GetGVKV1(), route)).To(ConsistOf(client.ObjectKey{Namespace: "gw-namespace", Name: "gw"}))
+		})
+
+		It("should return nil for unsupported objects", func() {
+			Expect(ExtractGatewayKeysFromObject(GetGVKV1(), &v1.Pod{})).To(BeNil())
+		})
+	})
+
+	Describe("#extractHosts with optional resources", func() {
+		var (
+			fakeClient client.Client
+			gateway    *gatewayapisv1.Gateway
+			all        = OptionalResources{GRPCRoute: true, TLSRoute: V1Alpha2, ListenerSet: true}
+		)
+
+		parentRefs := []gatewayapisv1.ParentReference{{Name: "gw"}}
+
+		BeforeEach(func() {
+			fakeClient = fake.NewClientBuilder().WithScheme(dnsmanclient.ClusterScheme).Build()
+			gateway = &gatewayapisv1.Gateway{
+				ObjectMeta: metav1.ObjectMeta{Name: "gw", Namespace: "default"},
+				Spec: gatewayapisv1.GatewaySpec{
+					Listeners: []gatewayapisv1.Listener{
+						{Name: "http", Protocol: gatewayapisv1.HTTPProtocolType, Hostname: ptr.To(gatewayapisv1.Hostname("*.example.com"))},
+						{Name: "tls", Protocol: gatewayapisv1.TLSProtocolType, Hostname: ptr.To(gatewayapisv1.Hostname("*.tls.example.org"))},
+					},
+					AllowedListeners: &gatewayapisv1.AllowedListeners{
+						Namespaces: &gatewayapisv1.ListenerNamespaces{From: ptr.To(gatewayapisv1.NamespacesFromSame)},
+					},
+				},
+			}
+			for _, obj := range []client.Object{
+				&gatewayapisv1.GRPCRoute{
+					ObjectMeta: metav1.ObjectMeta{Name: "grpc", Namespace: "default"},
+					Spec: gatewayapisv1.GRPCRouteSpec{
+						CommonRouteSpec: gatewayapisv1.CommonRouteSpec{ParentRefs: parentRefs},
+						Hostnames:       []gatewayapisv1.Hostname{"grpc.sub.example.com", "grpc.sub.tls.example.org"},
+					},
+				},
+				&gatewayapisv1alpha2.TLSRoute{
+					ObjectMeta: metav1.ObjectMeta{Name: "tls", Namespace: "default"},
+					Spec: gatewayapisv1alpha2.TLSRouteSpec{
+						CommonRouteSpec: gatewayapisv1.CommonRouteSpec{ParentRefs: parentRefs},
+						Hostnames:       []gatewayapisv1.Hostname{"a.sub.tls.example.org", "tls.sub.example.com"},
+					},
+				},
+				&gatewayapisv1alpha2.TLSRoute{
+					ObjectMeta: metav1.ObjectMeta{Name: "foreign-tls", Namespace: "attacker"},
+					Spec: gatewayapisv1alpha2.TLSRouteSpec{
+						CommonRouteSpec: gatewayapisv1.CommonRouteSpec{ParentRefs: []gatewayapisv1.ParentReference{{Name: "gw", Namespace: ptr.To(gatewayapisv1.Namespace("default"))}}},
+						Hostnames:       []gatewayapisv1.Hostname{"evil.tls.example.org"},
+					},
+				},
+				&gatewayapisv1.ListenerSet{
+					ObjectMeta: metav1.ObjectMeta{Name: "ls", Namespace: "default"},
+					Spec: gatewayapisv1.ListenerSetSpec{
+						ParentRef: gatewayapisv1.ParentGatewayReference{Name: "gw"},
+						Listeners: []gatewayapisv1.ListenerEntry{{Name: "l", Hostname: ptr.To(gatewayapisv1.Hostname("ls.example.net"))}},
+					},
+				},
+				&gatewayapisv1.ListenerSet{
+					ObjectMeta: metav1.ObjectMeta{Name: "foreign-ls", Namespace: "attacker"},
+					Spec: gatewayapisv1.ListenerSetSpec{
+						ParentRef: gatewayapisv1.ParentGatewayReference{Name: "gw", Namespace: ptr.To(gatewayapisv1.Namespace("default"))},
+						Listeners: []gatewayapisv1.ListenerEntry{{Name: "l", Hostname: ptr.To(gatewayapisv1.Hostname("evil.example.net"))}},
+					},
+				},
+			} {
+				Expect(fakeClient.Create(context.Background(), obj)).To(Succeed())
+			}
+		})
+
+		It("should ignore optional resources if not served", func() {
+			hosts, err := extractHosts(context.Background(), fakeClient, gateway, OptionalResources{})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(hosts).To(ConsistOf("*.example.com", "*.tls.example.org"))
+		})
+
+		It("should add the admitted hostnames of GRPCRoutes, TLSRoutes and ListenerSets", func() {
+			hosts, err := extractHosts(context.Background(), fakeClient, gateway, all)
+			Expect(err).ToNot(HaveOccurred())
+			// GRPCRoute only attaches to the HTTP listener, TLSRoute only to the TLS listener;
+			// foreign route and ListenerSet are not admitted
+			Expect(hosts).To(ConsistOf("*.example.com", "*.tls.example.org", "grpc.sub.example.com", "a.sub.tls.example.org", "ls.example.net"))
+		})
+
+		It("should not admit ListenerSets if the gateway does not allow them", func() {
+			gateway.Spec.AllowedListeners = nil
+			hosts, err := extractHosts(context.Background(), fakeClient, gateway, OptionalResources{ListenerSet: true})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(hosts).To(ConsistOf("*.example.com", "*.tls.example.org"))
+		})
+
+		It("should admit ListenerSets from all namespaces if allowed", func() {
+			gateway.Spec.AllowedListeners.Namespaces.From = ptr.To(gatewayapisv1.NamespacesFromAll)
+			hosts, err := extractHosts(context.Background(), fakeClient, gateway, OptionalResources{ListenerSet: true})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(hosts).To(ConsistOf("*.example.com", "*.tls.example.org", "ls.example.net", "evil.example.net"))
+		})
+
+		It("should ignore optional resources for v1beta1 gateways", func() {
+			gw := &gatewayapisv1beta1.Gateway{ObjectMeta: gateway.ObjectMeta, Spec: gateway.Spec}
+			hosts, err := extractHosts(context.Background(), fakeClient, gw, all)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(hosts).To(ConsistOf("*.example.com", "*.tls.example.org"))
 		})
 	})
 })

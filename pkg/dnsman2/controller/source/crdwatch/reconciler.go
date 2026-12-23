@@ -62,6 +62,15 @@ func (r *Reconciler) handleGatewayAPI(log logr.Logger) error {
 		if !gatewayapiv1.Activated {
 			log.V(1).Info("Found Gateway API v1 CRDs, but the source controller is deactivated. Restarting for initialization...")
 			r.Exit(3)
+		} else {
+			optional, err := gatewayapi.DetermineOptionalResources(r.Discovery)
+			if err != nil {
+				return fmt.Errorf("could not determine optional Gateway API resources: %w", err)
+			}
+			if optional != gatewayapiv1.ActivatedOptionalResources {
+				log.V(1).Info("Optional Gateway API resources changed. Restarting for initialization...", "old", gatewayapiv1.ActivatedOptionalResources, "new", optional)
+				r.Exit(3)
+			}
 		}
 	default:
 		if gatewayapiv1beta1.Activated || gatewayapiv1.Activated {

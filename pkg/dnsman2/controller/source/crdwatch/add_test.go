@@ -38,7 +38,7 @@ var _ = Describe("Add", func() {
 			}
 			irrelevantObj = &apiextensionsv1.CustomResourceDefinition{
 				ObjectMeta: metav1.ObjectMeta{
-					Name: "grpcroutes.gateway.networking.k8s.io",
+					Name: "backendtlspolicies.gateway.networking.k8s.io",
 				},
 			}
 		)
@@ -83,10 +83,13 @@ var _ = Describe("Add", func() {
 	},
 		Entry("relevant Gateway CRD", "gateways.gateway.networking.k8s.io", true),
 		Entry("relevant HTTPRoute CRD", "httproutes.gateway.networking.k8s.io", true),
+		Entry("relevant GRPCRoute CRD", "grpcroutes.gateway.networking.k8s.io", true),
+		Entry("relevant TLSRoute CRD", "tlsroutes.gateway.networking.k8s.io", true),
+		Entry("relevant ListenerSet CRD", "listenersets.gateway.networking.k8s.io", true),
 
 		Entry("relevant Istio Gateway CRD", "gateways.networking.istio.io", true),
 		Entry("relevant Istio VirtualService CRD", "virtualservices.networking.istio.io", true),
 
-		Entry("irrelevant CRD", "grpcroutes.gateway.networking.k8s.io", false),
+		Entry("irrelevant CRD", "backendtlspolicies.gateway.networking.k8s.io", false),
 	)
 })

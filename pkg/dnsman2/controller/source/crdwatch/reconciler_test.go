@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/gardener/external-dns-management/pkg/dnsman2/controller/source/crdwatch"
+	"github.com/gardener/external-dns-management/pkg/dnsman2/controller/source/gatewayapi"
 	gatewayapiv1 "github.com/gardener/external-dns-management/pkg/dnsman2/controller/source/gatewayapi/v1"
 	gatewayapiv1beta1 "github.com/gardener/external-dns-management/pkg/dnsman2/controller/source/gatewayapi/v1beta1"
 	istiov1 "github.com/gardener/external-dns-management/pkg/dnsman2/controller/source/istio/v1"
@@ -38,6 +39,7 @@ var _ = Describe("Reconciler", func() {
 		BeforeEach(func() {
 			gatewayapiv1beta1.Activated = false
 			gatewayapiv1.Activated = false
+			gatewayapiv1.ActivatedOptionalResources = gatewayapi.OptionalResources{}
 
 			istiov1alpha3.Activated = false
 			istiov1beta1.Activated = false
@@ -115,6 +117,50 @@ var _ = Describe("Reconciler", func() {
 					{
 						GroupVersion: "gateway.networking.k8s.io/v1",
 						APIResources: []metav1.APIResource{{Kind: "Gateway"}, {Kind: "HTTPRoute"}},
+					},
+				}
+				doReconcile(reconciler)
+				Expect(exitCalled).To(BeFalse())
+			})
+
+			It("should exit if an optional Gateway API resource appears for the active v1 source controller", func() {
+				gatewayapiv1.Activated = true
+				dc.Resources = []*metav1.APIResourceList{
+					{
+						GroupVersion: "gateway.networking.k8s.io/v1",
+						APIResources: []metav1.APIResource{{Kind: "Gateway"}, {Kind: "HTTPRoute"}, {Kind: "GRPCRoute"}},
+					},
+				}
+				doReconcile(reconciler)
+				Expect(exitCalled).To(BeTrue())
+				Expect(exitCode).To(Equal(3))
+			})
+
+			It("should exit if an optional Gateway API resource disappears for the active v1 source controller", func() {
+				gatewayapiv1.Activated = true
+				gatewayapiv1.ActivatedOptionalResources = gatewayapi.OptionalResources{ListenerSet: true}
+				dc.Resources = []*metav1.APIResourceList{
+					{
+						GroupVersion: "gateway.networking.k8s.io/v1",
+						APIResources: []metav1.APIResource{{Kind: "Gateway"}, {Kind: "HTTPRoute"}},
+					},
+				}
+				doReconcile(reconciler)
+				Expect(exitCalled).To(BeTrue())
+				Expect(exitCode).To(Equal(3))
+			})
+
+			It("should not exit if the optional Gateway API resources are unchanged for the active v1 source controller", func() {
+				gatewayapiv1.Activated = true
+				gatewayapiv1.ActivatedOptionalResources = gatewayapi.OptionalResources{GRPCRoute: true, TLSRoute: gatewayapi.V1Alpha2}
+				dc.Resources = []*metav1.APIResourceList{
+					{
+						GroupVersion: "gateway.networking.k8s.io/v1",
+						APIResources: []metav1.APIResource{{Kind: "Gateway"}, {Kind: "HTTPRoute"}, {Kind: "GRPCRoute"}},
+					},
+					{
+						GroupVersion: "gateway.networking.k8s.io/v1alpha2",
+						APIResources: []metav1.APIResource{{Kind: "TLSRoute"}},
 					},
 				}
 				doReconcile(reconciler)

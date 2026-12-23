@@ -21,6 +21,7 @@ import (
 	"github.com/gardener/external-dns-management/pkg/dnsman2/controller/source/crdwatch"
 	sourcednsentry "github.com/gardener/external-dns-management/pkg/dnsman2/controller/source/dnsentry"
 	sourcednsprovider "github.com/gardener/external-dns-management/pkg/dnsman2/controller/source/dnsprovider"
+	"github.com/gardener/external-dns-management/pkg/dnsman2/controller/source/gatewayapi"
 	gatewayapiv1 "github.com/gardener/external-dns-management/pkg/dnsman2/controller/source/gatewayapi/v1"
 	gatewayapiv1beta1 "github.com/gardener/external-dns-management/pkg/dnsman2/controller/source/gatewayapi/v1beta1"
 	"github.com/gardener/external-dns-management/pkg/dnsman2/controller/source/ingress"
@@ -181,9 +182,16 @@ func AddSourceGatewayAPIV1Controller(ctx context.Context, mgr manager.Manager) e
 		return nil
 	}
 
-	appCtx.Log.V(1).Info("Relevant Gateway API v1 CRDs found, activating source controller.")
+	optional, err := gatewayapi.DetermineOptionalResources(dc)
+	if err != nil {
+		return err
+	}
+	a.Optional = optional
+
+	appCtx.Log.V(1).Info("Relevant Gateway API v1 CRDs found, activating source controller.", "optionalResources", optional)
 	gatewayapiv1.Activated = true
-	return common.NewSourceReconciler(a).AddToManager(mgr, appCtx.ControlPlane, appCtx.Config, a.WatchHTTPRoutes)
+	gatewayapiv1.ActivatedOptionalResources = optional
+	return common.NewSourceReconciler(a).AddToManager(mgr, appCtx.ControlPlane, appCtx.Config, a.WatchRoutes)
 }
 
 // AddSourceIstioV1Alpha3Controller adds the Istio v1alpha3 source controller to the manager.

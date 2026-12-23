@@ -16,6 +16,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	gatewayapisv1 "sigs.k8s.io/gateway-api/apis/v1"
+	gatewayapisv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
 
 	"github.com/gardener/external-dns-management/pkg/dnsman2/controller/source/common"
 	"github.com/gardener/external-dns-management/pkg/dnsman2/controller/source/gatewayapi"
@@ -28,12 +29,16 @@ const ControllerName = "gatewayapiv1-source"
 // Actuator is an actuator for provided Gateway resources.
 type Actuator struct {
 	Discovery discovery.DiscoveryInterface
+	// Optional are the optional Gateway API resources (GRPCRoute, TLSRoute, ListenerSet) to consider.
+	Optional gatewayapi.OptionalResources
 }
 
 var (
 	// Activated indicates whether this source controller is activated.
 	Activated bool
-	_         common.SourceActuator[*gatewayapisv1.Gateway] = &Actuator{}
+	// ActivatedOptionalResources are the optional Gateway API resources the activated source controller considers.
+	ActivatedOptionalResources gatewayapi.OptionalResources
+	_                          common.SourceActuator[*gatewayapisv1.Gateway] = &Actuator{}
 )
 
 // ReconcileSourceObject reconciles the given Gateway resource.
@@ -50,7 +55,7 @@ func (a *Actuator) ReconcileSourceObject(
 	var input *common.DNSSpecInput
 	if a.IsRelevantSourceObject(r, gateway) {
 		var err error
-		input, err = gatewayapi.GetDNSSpecInput(ctx, r, gateway)
+		input, err = gatewayapi.GetDNSSpecInput(ctx, r, gateway, a.Optional)
 		if err != nil {
 			r.Recorder.DedupEventf(gateway, corev1.EventTypeWarning, "Invalid", "Reconcile", "%s", err)
 			return reconcile.Result{}, err
@@ -114,20 +119,28 @@ func (a *Actuator) ShouldActivate() (bool, error) {
 	return apiVersion != nil && *apiVersion == gatewayapi.V1, nil
 }
 
-// WatchHTTPRoutes adds a watch for HTTPRoute resources to the given builder that maps them to Gateway reconciliation requests.
-func (a *Actuator) WatchHTTPRoutes(b *builder.Builder) *builder.Builder {
-	return b.Watches(
-		&gatewayapisv1.HTTPRoute{},
-		handler.EnqueueRequestsFromMapFunc(a.mapHTTPRouteToGatewayRequest),
-	)
+// WatchRoutes adds watches for HTTPRoute and the optional GRPCRoute, TLSRoute and ListenerSet resources
+// to the given builder that map them to Gateway reconciliation requests.
+func (a *Actuator) WatchRoutes(b *builder.Builder) *builder.Builder {
+	h := handler.EnqueueRequestsFromMapFunc(a.mapToGatewayRequests)
+	b = b.Watches(&gatewayapisv1.HTTPRoute{}, h)
+	if a.Optional.GRPCRoute {
+		b = b.Watches(&gatewayapisv1.GRPCRoute{}, h)
+	}
+	switch a.Optional.TLSRoute {
+	case gatewayapi.V1:
+		b = b.Watches(&gatewayapisv1.TLSRoute{}, h)
+	case gatewayapi.V1Alpha2:
+		b = b.Watches(&gatewayapisv1alpha2.TLSRoute{}, h)
+	}
+	if a.Optional.ListenerSet {
+		b = b.Watches(&gatewayapisv1.ListenerSet{}, h)
+	}
+	return b
 }
 
-func (a *Actuator) mapHTTPRouteToGatewayRequest(_ context.Context, obj client.Object) []reconcile.Request {
-	route, ok := obj.(*gatewayapisv1.HTTPRoute)
-	if !ok {
-		return nil
-	}
-	gatewayKeys := gatewayapi.ExtractGatewayKeys(a.GetGVK(), route)
+func (a *Actuator) mapToGatewayRequests(_ context.Context, obj client.Object) []reconcile.Request {
+	gatewayKeys := gatewayapi.ExtractGatewayKeysFromObject(a.GetGVK(), obj)
 	requests := make([]reconcile.Request, len(gatewayKeys))
 	for i, gatewayKey := range gatewayKeys {
 		requests[i] = reconcile.Request{NamespacedName: gatewayKey}
