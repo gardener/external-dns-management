@@ -23,7 +23,7 @@ require (
 	github.com/gardener/gardener/pkg/apis v1.156.1
 	github.com/go-logr/logr v1.4.4
 	github.com/go-openapi/runtime v0.36.0
-	github.com/go-openapi/strfmt v0.28.2
+	github.com/go-openapi/strfmt v0.30.0
 	github.com/google/go-cmp v0.7.0
 	github.com/google/tink/go v1.7.0
 	github.com/google/uuid v1.6.0
@@ -136,7 +136,7 @@ require (
 	github.com/go-logr/zapr v1.3.0 // indirect
 	github.com/go-openapi/analysis v1.0.5 // indirect
 	github.com/go-openapi/core/json v0.0.5 // indirect
-	github.com/go-openapi/errors v0.22.9 // indirect
+	github.com/go-openapi/errors v0.23.0 // indirect
 	github.com/go-openapi/go-yaml v0.0.8 // indirect
 	github.com/go-openapi/jsonpointer v1.0.4 // indirect
 	github.com/go-openapi/jsonreference v1.0.4 // indirect
